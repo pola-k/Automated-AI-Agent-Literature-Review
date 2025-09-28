@@ -1,0 +1,153 @@
+import arxiv
+from llm import embedding_model
+from datetime import datetime
+import numpy as np
+import os
+import dotenv
+import requests
+import re
+import time
+from DB_UTILS import checkPaperExists, AddPaper, GetPaperScore
+
+dotenv.load_dotenv()
+DOWNLOAD_PATH = os.getenv("DOWNLOAD_PATH")
+
+curr_year = int(datetime.now().strftime("%Y"))
+
+def retrieve_papers(arxiv_queries: list[str], max_results: int = 1):
+    client = arxiv.Client(page_size=max_results, delay_seconds=3, num_retries=3)
+    results = []
+
+    for query in arxiv_queries:
+        search = arxiv.Search(
+            query=query,
+            max_results=max_results,
+            sort_by=arxiv.SortCriterion.Relevance
+        )
+
+        for result in client.results(search):
+            results.append({
+                "title": result.title,
+                "authors": [a.name for a in result.authors],
+                "published": result.published.strftime("%Y-%m-%d"),
+                "abstract": result.summary,
+                "pdf_url": result.pdf_url,
+                "entry_id": result.entry_id,
+                "updated": result.updated.strftime("%Y-%m-%d"),
+                "categories": result.categories,
+                "primary_category": result.primary_category,
+                "doi": result.doi,
+                "journal_ref": result.journal_ref,
+                "retrieved_from": "arXiv",
+            })
+
+    return results
+
+def cosine_similarity(abstract_embeddings, keywords_embeddings, return_avg: bool = False):
+    abstract_array = np.array(abstract_embeddings)
+    scores = []
+    for kw_emb in keywords_embeddings:
+        kw_array = np.array(kw_emb)
+        sim = np.dot(abstract_array, kw_array) / (np.linalg.norm(abstract_array) * np.linalg.norm(kw_array))
+        scores.append(sim)
+    if not return_avg:
+        return max(scores)
+    return np.mean(scores)
+
+def applying_filters(papers: list, temporal_filters: list[int], categories : list[str], study_type_embeddings : list[list[float]], keywords_embeddings : list[list[float]]):
+    filtered_papers = []
+    year = temporal_filters[0]
+
+    for paper in papers:
+        entry_id = paper["entry_id"]
+        if checkPaperExists(entry_id):
+            score = GetPaperScore(entry_id)
+            paper["score"] = score
+            filtered_papers.append(paper)
+            time.sleep(2)
+            continue
+
+        published_year = int(paper["published"].split("-")[0])
+        if published_year < year:
+            print(f"Filtering {paper["title"]} because it was published in {published_year}")
+            continue
+
+        abstract = paper["abstract"].lower()
+        if(len(abstract.split()) < 50):
+            print(f"Filtering {paper["title"]} because the abstract is very small")
+            continue
+
+        abstract_embeddings = embedding_model.embed_query(abstract)
+        semantic_score = cosine_similarity(abstract_embeddings, keywords_embeddings)
+        
+        title = paper["title"].lower()
+        text = (title + " " + abstract)
+        text_embeddings = embedding_model.embed_query(text)
+        study_type_score = cosine_similarity(text_embeddings, study_type_embeddings, True)
+        multiplying_factor = 1 + 0.3 * study_type_score
+
+        category_score = 0
+        if paper["primary_category"].lower() in categories:
+            category_score = 0.1
+
+        score = (semantic_score * 0.7 + (1 / (curr_year - published_year + 1)) * 0.3) * multiplying_factor + category_score
+        
+        paper["score"] = float(score)
+        filtered_papers.append(paper)
+        AddPaper(entry_id, score, published_year, abstract, title)
+        time.sleep(2)
+
+    return filtered_papers
+
+def PaperRetrieval(planner_output: dict, max_results: int = 1):
+    temporal_filters = planner_output["temporal_filters"]
+    study_type_filters = planner_output["study_type_filters"]
+    search_queries = planner_output["search_queries"]
+    keywords = planner_output["keywords"]
+    categories = planner_output["categories"]
+
+    study_type_filters = list(set([s.lower() for s in study_type_filters]))
+    keywords = list(set([k.lower() for k in keywords]))
+    categories = list(set([c.lower() for c in categories]))
+    keywords_embeddings = embedding_model.embed_documents(keywords)
+    study_type_embeddings = embedding_model.embed_documents(study_type_filters)
+
+    papers = retrieve_papers(search_queries, max_results)
+    unique_papers = {p["entry_id"]: p for p in papers}
+    papers = list(unique_papers.values())
+    print(len(papers))
+    
+    filtered_papers = applying_filters(papers, temporal_filters, categories, study_type_embeddings, keywords_embeddings)
+    scores = [p["score"] for p in filtered_papers]
+    cutoff = np.percentile(scores, 20)
+    filtered_papers = [p for p in filtered_papers if p["score"] >= cutoff]
+    filtered_papers = sorted(filtered_papers, key=lambda x: x["score"], reverse=True)
+
+    print(len(filtered_papers))
+    DownloadPapers(filtered_papers)
+    return filtered_papers
+
+def sanitize_filename(title):
+    title = re.sub(r'[\\/*?:"<>|]', "_", title)
+    return title
+
+def DownloadPapers(filtered_papers: list):
+    for paper in filtered_papers:
+        try:
+            filename = sanitize_filename(paper["title"])
+            if not filename.lower().endswith(".pdf"):
+                filename += ".pdf"
+            filepath = os.path.join(DOWNLOAD_PATH, filename)
+            paper["downloaded_path"] = filepath
+            if os.path.exists(filepath):
+                print(f"{paper['title']} Already Downloaded")
+                continue
+            response = requests.get(paper["pdf_url"], timeout=30)
+            if response.status_code == 200:
+                with open(filepath, "wb") as f:
+                    f.write(response.content)
+                print(f"Downloaded: {filename}")
+            else:
+                print(f"Failed to download {paper['title']}, status code: {response.status_code}")
+        except Exception as e:
+            print(f"Error downloading {paper['title']}: {e}")

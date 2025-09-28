@@ -1,0 +1,6 @@
+.env
+Downloads/
+__pycache__
+*.md
+*.txt
+PaperDB.db

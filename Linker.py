@@ -1,0 +1,51 @@
+from langchain_core.prompts import PromptTemplate
+from langchain_core.output_parsers import JsonOutputParser
+from llm import llm
+import json
+from pydantic import BaseModel, Field
+
+class LinkedQuestion(BaseModel):
+    question: str = Field(..., description="The research question being linked")
+    relevance: str = Field(..., description="Relevance: high, medium, or low")
+    evidence: str = Field(..., description="Supporting evidence extracted from the paper summary")
+
+class LinkerOutput(BaseModel):
+    paper_title: str
+    linked_questions: list[LinkedQuestion]
+
+linker_parser = JsonOutputParser(pydantic_object=LinkerOutput)
+linking_prompt_template = PromptTemplate(input_variables=["research_questions", "paper_title", "paper_summary"],
+                                        partial_variables={"format_instructions": linker_parser.get_format_instructions()},
+                                        template="""You are an expert researcher. Given research questions and a paper summary, identify which questions the paper addresses. 
+                                        Rules:
+                                        1. Only link a research question if there is clear supporting evidence in the summary. 
+                                        2. Relevance must be exactly one of: "high", "medium", or "low". 
+                                        - "high": paper directly addresses the question with results or findings
+                                        - "medium": paper touches on it but not as the main focus
+                                        - "low": paper is only tangentially related
+                                        3. Evidence must be a direct quote or paraphrased sentence from the summary (no invention).
+                                        4. Return output in JSON matching the schema.
+
+                                        Research Questions:
+                                        {research_questions}
+
+                                        Paper: {paper_title}
+                                        Summary: {paper_summary}
+                                        Format Instructions: {format_instructions}""")
+
+def LinkQuestions(final_summaries: dict, research_questions: list[str]):
+    linked_results = {}
+    for paper_title, summary_data in final_summaries.items():
+        summary = summary_data["full_summary"]
+        linking_prompt = linking_prompt_template.format(research_questions="\n".join(research_questions), paper_title=paper_title, paper_summary=summary)
+        response = llm.invoke(linking_prompt)
+        response_text = response.content if hasattr(response, "content") else response
+        
+        try:
+            linked_data = linker_parser.parse(response_text)
+        except:
+            linked_data = {"paper_title": paper_title, "linked_questions": []}
+        
+        linked_results[paper_title] = linked_data
+    
+    return linked_results

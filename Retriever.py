@@ -69,12 +69,12 @@ def applying_filters(papers: list, temporal_filters: list[int], categories : lis
 
         published_year = int(paper["published"].split("-")[0])
         if published_year < year:
-            print(f"Filtering {paper["title"]} because it was published in {published_year}")
+            print(f"Filtering {paper['title']} because it was published in {published_year}")
             continue
 
         abstract = paper["abstract"].lower()
         if(len(abstract.split()) < 50):
-            print(f"Filtering {paper["title"]} because the abstract is very small")
+            print(f"Filtering {paper['title']} because the abstract is very small")
             continue
 
         abstract_embeddings = embedding_model.embed_query(abstract)

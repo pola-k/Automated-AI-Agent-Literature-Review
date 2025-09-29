@@ -1,6 +1,6 @@
 .env
 Downloads/
 __pycache__
-*.md
-*.txt
+Draft*.md
+Draft*.txt
 PaperDB.db

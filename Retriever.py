@@ -77,12 +77,14 @@ def applying_filters(papers: list, temporal_filters: list[int], categories : lis
             print(f"Filtering {paper['title']} because the abstract is very small")
             continue
 
-        abstract_embeddings = embedding_model.embed_query(abstract)
+        abstract_instruction = f"task: retrieval_document | text: {abstract}"
+        abstract_embeddings = embedding_model.embed_query(abstract_instruction)
         semantic_score = cosine_similarity(abstract_embeddings, keywords_embeddings)
         
         title = paper["title"].lower()
         text = (title + " " + abstract)
-        text_embeddings = embedding_model.embed_query(text)
+        text_instruction = f"task: retrieval_document | title: {title} | text: {abstract}"
+        text_embeddings = embedding_model.embed_query(text_instruction)
         study_type_score = cosine_similarity(text_embeddings, study_type_embeddings, True)
         multiplying_factor = 1 + 0.3 * study_type_score
 
@@ -109,8 +111,12 @@ def PaperRetrieval(planner_output: dict, max_results: int = 1):
     study_type_filters = list(set([s.lower() for s in study_type_filters]))
     keywords = list(set([k.lower() for k in keywords]))
     categories = list(set([c.lower() for c in categories]))
-    keywords_embeddings = embedding_model.embed_documents(keywords)
-    study_type_embeddings = embedding_model.embed_documents(study_type_filters)
+    
+    keywords_instructions = [f"task: retrieval_query | text: {k}" for k in keywords]
+    keywords_embeddings = embedding_model.embed_documents(keywords_instructions)
+    
+    study_type_instructions = [f"task: retrieval_query | text: {s}" for s in study_type_filters]
+    study_type_embeddings = embedding_model.embed_documents(study_type_instructions)
 
     papers = retrieve_papers(search_queries, max_results)
     unique_papers = {p["entry_id"]: p for p in papers}

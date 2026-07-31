@@ -1,5 +1,25 @@
 import streamlit as st
 import os
+import time
+import dotenv
+from Planner import Planning
+from Retriever import PaperRetrieval
+from Summarizer import SummarizePapers
+from Linker import LinkQuestions
+from Synthesizer import GenerateLiteratureReview
+from DB_UTILS import createDatabase
+
+# Toggle this to False to run the actual 30-min AI pipeline
+MOCK_MODE = False
+
+# ── Environment & DB Setup ───────────────────────────────────────────────────
+dotenv.load_dotenv()
+DOWNLOAD_PATH = os.getenv("DOWNLOAD_PATH", "downloads")
+DB_PATH = os.getenv("DB_PATH", "database.db")
+
+os.makedirs(DOWNLOAD_PATH, exist_ok=True)
+if not os.path.exists(DB_PATH):
+    createDatabase()
 
 # ── Page Config ──────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -96,14 +116,17 @@ def inject_custom_css():
             margin: 0 auto !important;
         }
 
-        /* Button */
+        /* Buttons */
         [data-testid="stButton"] {
             display: flex;
             justify-content: center;
-            margin-top: 1.25rem;
         }
-        [data-testid="stButton"] > button,
-        .stButton > button {
+        [data-testid="stDownloadButton"] {
+            display: flex;
+            justify-content: center;
+        }
+        [data-testid="stButton"] button[kind="primary"],
+        [data-testid="stDownloadButton"] button {
             border-radius: 12px !important;
             padding: 14px 40px !important;
             font-weight: 600 !important;
@@ -115,12 +138,27 @@ def inject_custom_css():
             transition: all 0.2s ease !important;
             letter-spacing: 0.01em !important;
         }
-        [data-testid="stButton"] > button:hover,
-        .stButton > button:hover {
+        [data-testid="stButton"] button[kind="primary"]:hover,
+        [data-testid="stDownloadButton"] button:hover {
             background: #1E293B !important;
             box-shadow: 0 4px 12px rgba(0,0,0,0.15) !important;
             transform: translateY(-1px) !important;
             color: white !important;
+        }
+        [data-testid="stButton"] button[kind="secondary"] {
+            border-radius: 8px !important;
+            padding: 6px 16px !important;
+            font-weight: 500 !important;
+            font-size: 0.95rem !important;
+            background: #F8FAFC !important;
+            color: #475569 !important;
+            border: 1px solid #E2E8F0 !important;
+            transition: all 0.2s ease !important;
+        }
+        [data-testid="stButton"] button[kind="secondary"]:hover {
+            background: #F1F5F9 !important;
+            color: #0F172A !important;
+            border-color: #CBD5E1 !important;
         }
 
         /* Divider */
@@ -159,7 +197,7 @@ def main():
         </div>
     """, unsafe_allow_html=True)
 
-    # Hero
+    # ── Hero (Always Visible) ──
     st.markdown("""
         <div style="text-align:center;padding:4.5rem 1rem 1.5rem 1rem;">
             <div style="display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,0.7);border:1px solid rgba(199,210,254,0.5);border-radius:9999px;padding:7px 18px;font-size:0.82rem;font-weight:500;color:#4338CA;margin-bottom:2rem;">
@@ -177,24 +215,30 @@ def main():
         </div>
     """, unsafe_allow_html=True)
 
-    # Spacer
-    st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
-
-    # Input
-    research_topic = st.text_area(
-        "Research Topic",
-        placeholder="e.g., Write a literature review on Nucleus Segmentation in Histopathology using Deep Learning",
-        label_visibility="collapsed",
-        height=90
-    )
-
-    # Button
-    col1, col2, col3 = st.columns([1, 1, 1])
-    with col2:
-        start_btn = st.button("Generate Review  →", use_container_width=True)
-
-    # Idle State
+    # ── Idle State (Input & Stepper) ──
     if not st.session_state.pipeline_running:
+        # Spacer
+        st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
+
+        # Input
+        research_topic = st.text_area(
+            "Research Topic",
+            placeholder="e.g., Write a literature review on Nucleus Segmentation in Histopathology using Deep Learning",
+            label_visibility="collapsed",
+            height=90
+        )
+
+        # Button
+        st.markdown("<div style='height: 1.25rem;'></div>", unsafe_allow_html=True)
+        col1, col2, col3 = st.columns([1, 1, 1])
+        with col2:
+            start_btn = st.button("Generate Review  →", use_container_width=True, type="primary")
+
+        # Pipeline Trigger
+        if start_btn and research_topic:
+            st.session_state.pipeline_running = True
+            st.session_state.research_topic = research_topic
+            st.rerun()
 
         # Pipeline stepper
         st.markdown("""
@@ -234,35 +278,136 @@ def main():
             </div>
         """, unsafe_allow_html=True)
 
-        # Tech Stack Bar
-        st.markdown("""
-            <div style="margin-top:3rem;padding:2rem 0;text-align:center;border-top:1px solid #F1F5F9;">
-                <div style="font-size:0.72rem;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#94A3B8;margin-bottom:1.25rem;">Powered By</div>
-                <div style="display:flex;justify-content:center;align-items:center;gap:2.5rem;flex-wrap:wrap;">
-                    <span style="font-size:0.85rem;font-weight:500;color:#94A3B8;">◆ Gemini</span>
-                    <span style="font-size:0.85rem;font-weight:500;color:#94A3B8;">◆ LangChain</span>
-                    <span style="font-size:0.85rem;font-weight:500;color:#94A3B8;">◆ GROBID</span>
-                    <span style="font-size:0.85rem;font-weight:500;color:#94A3B8;">◆ arXiv API</span>
-                    <span style="font-size:0.85rem;font-weight:500;color:#94A3B8;">◆ SQLite</span>
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
 
-    # Pipeline Trigger
-    if start_btn and research_topic:
-        st.session_state.pipeline_running = True
-        st.session_state.research_topic = research_topic
-        st.rerun()
-
-    # Pipeline Execution (Phase 2 placeholder)
-    if st.session_state.pipeline_running:
+    # ── Pipeline Execution (Phase 2 integration) ──
+    else:
         st.markdown("---")
-        st.markdown("### 🔬 Agent Pipeline")
-        st.info(f"Processing: **{st.session_state.research_topic}**")
+        
+        # Header with Cancel Button
+        head_col1, head_col2 = st.columns([5, 1])
+        with head_col1:
+            st.markdown(f"### 🔬 Reviewing: *{st.session_state.research_topic}*")
+            
+        if "literature_review" not in st.session_state:
+            with head_col2:
+                if st.button("✖ Cancel", use_container_width=True):
+                    st.session_state.pipeline_running = False
+                    st.rerun()
+        
+        # State to store final result
+        if "literature_review" not in st.session_state:
+            st.info("⏱️ **Note:** The complete research process may take **30–45 minutes** to finish. Please leave this tab open.", icon="ℹ️")
+            with st.status("Initializing AI Agents...", expanded=True) as status:
+                try:
+                    if MOCK_MODE:
+                        # --- MOCK PIPELINE ---
+                        st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
+                        time.sleep(1.5)
+                        st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
+                        time.sleep(2.0)
+                        st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
+                        time.sleep(2.5)
+                        st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
+                        time.sleep(1.5)
+                        st.write("✍️ **Agent 5:** Synthesizing final markdown literature review...")
+                        time.sleep(2.0)
+                        
+                        literature_review = f"""# 🔬 Literature Review: {st.session_state.research_topic}
 
-        if st.button("← Cancel & Reset"):
-            st.session_state.pipeline_running = False
-            st.rerun()
+## Abstract
+This is a synthesized literature review generated by the LitAgent pipeline. Recent advancements in this field have significantly improved the accuracy and robustness of related tasks.
+
+## 1. Introduction
+The automated analysis of complex data relies heavily on accurate extraction and synthesis. This document reviews the most relevant literature retrieved from arXiv.
+
+### 1.1 Challenges
+- Variations in dataset quality
+- Overlapping domains
+- High computational density
+
+## 2. Methodology
+Many recent works utilize advanced deep learning architectures. **Smith et al. (2023)** proposed a novel attention-based framework that achieves state-of-the-art results.
+
+> "Deep learning models have revolutionized complex data analysis." - *Agent 4 Linked Evidence*
+
+## 3. Conclusion
+The field is moving towards more generalized models that can handle diverse datasets with zero-shot capabilities.
+"""
+                    else:
+                        # --- ACTUAL PIPELINE ---
+                        # 1. Planning
+                        st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
+                        planning_output = Planning(st.session_state.research_topic)
+                        research_questions = planning_output["research_questions"]
+                        
+                        # 2. Retrieval
+                        st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
+                        paper_retrieved = PaperRetrieval(planning_output, 5)
+                        
+                        # 3. Summarization
+                        st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
+                        summarizer_results = SummarizePapers(paper_retrieved)
+                        
+                        # 4. Linking
+                        st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
+                        linker_results = LinkQuestions(summarizer_results, research_questions)
+                        
+                        # 5. Synthesizing
+                        st.write("✍️ **Agent 5:** Synthesizing final markdown literature review...")
+                        literature_review = GenerateLiteratureReview(linker_results, research_questions, summarizer_results)
+                    
+                    # Save to state
+                    st.session_state.literature_review = literature_review
+                    
+                    status.update(label="Literature Review Complete!", state="complete", expanded=False)
+                    st.rerun()
+                    
+                except Exception as e:
+                    status.update(label=f"Pipeline Failed: {str(e)}", state="error", expanded=True)
+                    st.stop()
+        
+        # Render Final Markdown if available
+        if "literature_review" in st.session_state:
+            st.success("Review generated successfully!")
+            
+            # Action buttons
+            col_d1, col_d2 = st.columns([1, 1])
+            with col_d1:
+                st.download_button(
+                    label="📥 Download as Markdown",
+                    data=st.session_state.literature_review,
+                    file_name="literature_review.md",
+                    mime="text/markdown",
+                    use_container_width=True
+                )
+            with col_d2:
+                if st.button("← Start New Review", use_container_width=True, type="primary"):
+                    st.session_state.pipeline_running = False
+                    del st.session_state.literature_review
+                    st.rerun()
+            
+            st.markdown("---")
+            with st.container(height=800, border=False):
+                st.markdown(st.session_state.literature_review)
+            st.markdown("---")
+
+    # ── Always Visible Footer ──
+    # Tech Stack Bar
+    st.markdown("""
+        <div style="margin-top:3rem;padding:2rem 0;text-align:center;border-top:1px solid #F1F5F9;">
+            <div style="font-size:0.72rem;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#94A3B8;margin-bottom:1.25rem;">Powered By</div>
+            <div style="display:flex;justify-content:center;align-items:center;gap:2.5rem;flex-wrap:wrap;">
+                <span style="font-size:0.85rem;font-weight:500;color:#94A3B8;">◆ Gemini</span>
+                <span style="font-size:0.85rem;font-weight:500;color:#94A3B8;">◆ LangChain</span>
+                <span style="font-size:0.85rem;font-weight:500;color:#94A3B8;">◆ GROBID</span>
+                <span style="font-size:0.85rem;font-weight:500;color:#94A3B8;">◆ arXiv API</span>
+                <span style="font-size:0.85rem;font-weight:500;color:#94A3B8;">◆ SQLite</span>
+            </div>
+        </div>
+    """, unsafe_allow_html=True)
+    
+    # Bottom Padding
+    st.markdown("<div style='height:4rem;'></div>", unsafe_allow_html=True)
 
 
 if __name__ == "__main__":

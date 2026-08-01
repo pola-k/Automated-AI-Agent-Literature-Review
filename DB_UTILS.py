@@ -1,10 +1,22 @@
 import sqlite3
+import aiosqlite
 import os
 import dotenv
+import asyncio
 
 dotenv.load_dotenv()
 DB_PATH = os.getenv("DB_PATH")
 
+# ── Lock Management ───────────────────────────────────────────────────────────
+_db_lock = None
+
+def _get_lock():
+    global _db_lock
+    if _db_lock is None:
+        _db_lock = asyncio.Lock()
+    return _db_lock
+
+# ── Synchronous (used at startup only) ───────────────────────────────────────
 def createDatabase():
     connection = sqlite3.connect(DB_PATH)
     cursor = connection.cursor()
@@ -32,36 +44,26 @@ def createDatabase():
     connection.close()
 
 
-def checkPaperExists(entry_id: str) -> bool:
-    connection = sqlite3.connect(DB_PATH)
-    cursor = connection.cursor()
-
-    cursor.execute("SELECT 1 FROM papers WHERE entry_id = ?", (entry_id,))
-    exists = cursor.fetchone()
-
-    connection.close()
-    return exists is not None
+# ── Async DB Operations ─────────────────────────────────────────────────────
+async def checkPaperExists(entry_id: str) -> bool:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("SELECT 1 FROM papers WHERE entry_id = ?", (entry_id,))
+        exists = await cursor.fetchone()
+        return exists is not None
 
 
-def AddPaperSummary(entry_id: str, summary: str):
-    connection = sqlite3.connect(DB_PATH)
-    cursor = connection.cursor()
-
-    cursor.execute("INSERT INTO summaries (entry_id, summary) VALUES (?, ?)", (entry_id, summary))
-
-    connection.commit()
-    connection.close()
+async def AddPaperSummary(entry_id: str, summary: str):
+    async with _get_lock():
+        async with aiosqlite.connect(DB_PATH, timeout=10.0) as db:
+            await db.execute("INSERT INTO summaries (entry_id, summary) VALUES (?, ?)", (entry_id, summary))
+            await db.commit()
 
 
-def RetrievePaperSummary(entry_id: str):
-    connection = sqlite3.connect(DB_PATH)
-    cursor = connection.cursor()
-
-    cursor.execute("SELECT summary FROM summaries WHERE entry_id = ?", (entry_id,))
-    result = cursor.fetchone()
-
-    connection.close()
-    return result[0] if result else None
+async def RetrievePaperSummary(entry_id: str):
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("SELECT summary FROM summaries WHERE entry_id = ?", (entry_id,))
+        result = await cursor.fetchone()
+        return result[0] if result else None
 
 def RetrievePaperReferences(entry_id: str):
     connection = sqlite3.connect(DB_PATH)
@@ -73,30 +75,20 @@ def RetrievePaperReferences(entry_id: str):
     connection.close()
     return result[0] if result else None
 
-def AddPaper(entry_id: str, score: float, publised_year: str, abstract: str, title: str):
-    connection = sqlite3.connect(DB_PATH)
-    cursor = connection.cursor()
+async def AddPaper(entry_id: str, score: float, publised_year: str, abstract: str, title: str):
+    async with _get_lock():
+        async with aiosqlite.connect(DB_PATH, timeout=10.0) as db:
+            await db.execute("INSERT INTO papers (entry_id, score, published_year, abstract, title) VALUES (?,?,?,?,?)", (entry_id, score, publised_year, abstract, title))
+            await db.commit()
 
-    cursor.execute("INSERT INTO papers (entry_id, score, published_year, abstract, title) VALUES (?,?,?,?,?)", (entry_id, score, publised_year, abstract, title))
+async def GetPaperScore(entry_id: str):
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("SELECT score FROM papers WHERE entry_id = ?", (entry_id,))
+        result = await cursor.fetchone()
+        return result[0]
 
-    connection.commit()
-    connection.close()
-
-def GetPaperScore(entry_id: str):
-    connection = sqlite3.connect(DB_PATH)
-    cursor = connection.cursor()
-
-    cursor.execute("SELECT score FROM papers WHERE entry_id = ?", (entry_id,))
-    result = cursor.fetchone()
-
-    connection.close()
-    return result[0]
-
-def GetTop12Papers():
-    connection = sqlite3.connect(DB_PATH)
-    cursor = connection.cursor()
-
-    cursor.execute("SELECT * FROM papers ORDER BY score DESC LIMIT 12")
-    result = cursor.fetchall()
-    connection.close()
-    return result
+async def GetTop12Papers():
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("SELECT * FROM papers ORDER BY score DESC LIMIT 12")
+        result = await cursor.fetchall()
+        return result

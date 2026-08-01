@@ -1,6 +1,7 @@
 from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import JsonOutputParser
-from llm import llm
+from llm import get_llm
+import asyncio
 import json
 from pydantic import BaseModel, Field
 import streamlit as st
@@ -8,6 +9,14 @@ import streamlit as st
 def check_cancel():
     if not st.session_state.get("pipeline_running", True):
         raise InterruptedError("Pipeline was cancelled by the user.")
+
+# Semaphore to cap concurrent Gemini API calls, lazy loaded
+_llm_semaphore = None
+def _get_semaphore():
+    global _llm_semaphore
+    if _llm_semaphore is None:
+        _llm_semaphore = asyncio.Semaphore(5)
+    return _llm_semaphore
 
 class LinkedQuestion(BaseModel):
     question: str = Field(..., description="The research question being linked")
@@ -38,13 +47,19 @@ linking_prompt_template = PromptTemplate(input_variables=["research_questions", 
                                         Summary: {paper_summary}
                                         Format Instructions: {format_instructions}""")
 
-def LinkQuestions(final_summaries: dict, research_questions: list[str]):
-    linked_results = {}
-    for paper_title, summary_data in final_summaries.items():
+
+async def _link_one_paper(paper_title: str, summary_data: dict, research_questions: list[str]) -> tuple:
+    """Link a single paper to research questions with rate-limited LLM call."""
+    async with _get_semaphore():
+        llm = get_llm()
         check_cancel()
         summary = summary_data["full_summary"]
-        linking_prompt = linking_prompt_template.format(research_questions="\n".join(research_questions), paper_title=paper_title, paper_summary=summary)
-        response = llm.invoke(linking_prompt)
+        linking_prompt = linking_prompt_template.format(
+            research_questions="\n".join(research_questions),
+            paper_title=paper_title,
+            paper_summary=summary
+        )
+        response = await llm.ainvoke(linking_prompt)
         response_text = response.content if hasattr(response, "content") else response
         
         try:
@@ -52,6 +67,22 @@ def LinkQuestions(final_summaries: dict, research_questions: list[str]):
         except:
             linked_data = {"paper_title": paper_title, "linked_questions": []}
         
-        linked_results[paper_title] = linked_data
+        return (paper_title, linked_data)
+
+
+async def LinkQuestions(final_summaries: dict, research_questions: list[str]):
+    """Link all papers to research questions concurrently."""
+    tasks = [
+        _link_one_paper(title, data, research_questions)
+        for title, data in final_summaries.items()
+    ]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
     
-    return linked_results
+    successful_links = {}
+    for result in results:
+        if isinstance(result, Exception):
+            print(f"⚠ Linking failed for a paper: {result}")
+            continue
+        successful_links[result[0]] = result[1]
+        
+    return successful_links

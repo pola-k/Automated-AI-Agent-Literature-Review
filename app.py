@@ -206,17 +206,15 @@ def main():
 
     # Pill Navbar (floating centered capsule)
     st.markdown("""
-        <div style="display:flex;justify-content:center;padding:1rem 0 0 0;">
-            <div style="display:inline-flex;align-items:center;gap:16px;background:white;border:1px solid #E2E8F0;border-radius:9999px;padding:8px 12px;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
-                <div style="display:flex;align-items:center;gap:12px;padding:0 16px;">
-                    <div style="width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#4F46E5,#7C3AED);display:flex;align-items:center;justify-content:center;color:white;font-size:0.85rem;">📚</div>
-                    <span style="font-weight:700;font-size:1.05rem;color:#0F172A;">LitAgent</span>
+        <div style="display:flex;justify-content:center;padding:1rem 1rem 0 1rem;box-sizing:border-box;">
+            <div style="display:inline-flex;align-items:center;gap:12px;background:white;border:1px solid #E2E8F0;border-radius:9999px;padding:8px 10px;box-shadow:0 2px 12px rgba(0,0,0,0.06);max-width:100%;">
+                <div style="display:flex;align-items:center;gap:12px;padding:0 12px 0 8px;flex-shrink:0;">
+                    <div style="width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#4F46E5,#7C3AED);display:flex;align-items:center;justify-content:center;color:white;font-size:0.85rem;flex-shrink:0;">📚</div>
+                    <span style="font-weight:700;font-size:1.05rem;color:#0F172A;white-space:nowrap;">LitAgent</span>
                 </div>
-                <div style="width:1px;height:24px;background:#E2E8F0;"></div>
-                <div style="display:flex;align-items:center;gap:8px;padding-right:4px;">
-                    <a href="#" style="color:#475569;text-decoration:none;font-size:0.9rem;font-weight:500;padding:8px 18px;border-radius:9999px;transition:background 0.2s;">Home</a>
-                    <a href="#" style="color:#475569;text-decoration:none;font-size:0.9rem;font-weight:500;padding:8px 18px;border-radius:9999px;">About</a>
-                    <a href="https://github.com/pola-k/Automated-AI-Agent-Literature-Review" target="_blank" style="color:white;text-decoration:none;font-size:0.9rem;font-weight:600;padding:9px 24px;border-radius:9999px;background:#0F172A;margin-left:8px;">GitHub ↗</a>
+                <div style="width:1px;height:24px;background:#E2E8F0;flex-shrink:0;"></div>
+                <div style="display:flex;align-items:center;padding-left:4px;">
+                    <a href="https://github.com/pola-k/Automated-AI-Agent-Literature-Review" target="_blank" style="color:white;text-decoration:none;font-size:0.9rem;font-weight:600;padding:9px 24px;border-radius:9999px;background:#0F172A;white-space:nowrap;flex-shrink:0;">GitHub ↗</a>
                 </div>
             </div>
         </div>
@@ -291,13 +289,20 @@ def main():
                 start_btn = st.button("Generate Review  →", use_container_width=True, type="primary")
 
             # Pipeline Trigger
-            if start_btn and research_topic:
-                idle_container.empty()
-                st.session_state.pipeline_running = True
-                st.session_state.research_topic = research_topic
-                st.rerun()
+            if start_btn:
+                if not research_topic.strip():
+                    st.error("Please enter a research topic to begin.")
+                elif not st.session_state.get("gemini_api_key"):
+                    st.session_state.show_api_modal = True
+                    st.session_state.pending_research_topic = research_topic
+                    st.rerun()
+                else:
+                    idle_container.empty()
+                    st.session_state.pipeline_running = True
+                    st.session_state.research_topic = research_topic
+                    st.rerun()
 
-            # Pipeline stepper
+            # Pipeline stepper (Rendered before modal to prevent DOM vanishing during blocking API calls)
             st.markdown("""
                 <div style="background:linear-gradient(180deg,#F8FAFC,#F1F5F9);border-radius:24px;padding:3.5rem 2.5rem 2.5rem 2.5rem;margin-top:4rem;border:1px solid #E2E8F0;">
                     <div style="text-align:center;margin-bottom:3rem;">
@@ -334,6 +339,81 @@ def main():
                     </div>
                 </div>
             """, unsafe_allow_html=True)
+
+            # API Key Modal Logic
+            if st.session_state.get("show_api_modal", False):
+                modal_placeholder = st.empty()
+                with modal_placeholder.container():
+                    st.markdown("""
+                    <style>
+                    .api-custom-overlay {
+                        position: fixed;
+                        top: 0; left: 0; width: 100vw; height: 100vh;
+                        background: rgba(15,23,42,0.6);
+                        z-index: 999998;
+                        backdrop-filter: blur(4px);
+                    }
+                    div[data-testid="stVerticalBlock"]:has(> div.element-container .api-modal-btn-hook) {
+                        position: fixed !important;
+                        top: 50% !important;
+                        left: 50% !important;
+                        transform: translate(-50%, -50%) !important;
+                        z-index: 1000000 !important;
+                        width: 450px !important;
+                        background: linear-gradient(145deg, #EBF4FF, #E0E7FF) !important;
+                        padding: 2.5rem !important;
+                        border-radius: 16px !important;
+                        box-shadow: 0 20px 40px rgba(0,0,0,0.25) !important;
+                        border: 1px solid #E2E8F0 !important;
+                    }
+                    </style>
+                    <div class="api-custom-overlay"></div>
+                    """, unsafe_allow_html=True)
+                    
+                    with st.container():
+                        st.markdown("<div class='api-modal-btn-hook'></div>", unsafe_allow_html=True)
+                        st.markdown("""
+                        <div style="text-align: center; margin-bottom: 1.5rem;">
+                            <div style="display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 50%; background: linear-gradient(135deg, #EEF2FF, #E0E7FF); border: 2px solid #C7D2FE; margin-bottom: 1.2rem; box-shadow: 0 4px 12px rgba(79,70,229,0.1);">
+                                <span style="font-size: 1.7rem;">🔑</span>
+                            </div>
+                            <h3 style="margin-top:0; color:#0F172A; font-family:'Inter',sans-serif; font-size: 1.5rem;">Bring Your Own Key</h3>
+                            <p style="color:#64748B; font-size:0.95rem; margin-top:0.5rem; margin-bottom:0; line-height:1.5;">To prevent quota abuse, please provide your Gemini API Key. It is used strictly for this session and never saved on our servers.</p>
+                        </div>
+                        """, unsafe_allow_html=True)
+                        
+                        api_key_input = st.text_input("Gemini API Key", type="password", key="api_key_modal_input", placeholder="AIza...", label_visibility="collapsed")
+                        
+                        st.markdown("<div style='height: 0.5rem;'></div>", unsafe_allow_html=True)
+                        
+                        col1, col2 = st.columns([1, 1])
+                        with col1:
+                            cancel_clicked = st.button("Cancel", use_container_width=True)
+                        with col2:
+                            submit_clicked = st.button("Test & Start", type="primary", use_container_width=True)
+                        
+                        # Full-width error rendering
+                        if cancel_clicked:
+                            st.session_state.show_api_modal = False
+                            st.rerun()
+                            
+                        if submit_clicked:
+                            if not api_key_input:
+                                st.error("Please enter a key to continue.")
+                            else:
+                                with st.spinner("Verifying connection..."):
+                                    from langchain_google_genai import ChatGoogleGenerativeAI
+                                    try:
+                                        test_llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash", google_api_key=api_key_input, max_retries=1)
+                                        test_llm.invoke("Hi")
+                                        
+                                        st.session_state.gemini_api_key = api_key_input
+                                        st.session_state.show_api_modal = False
+                                        st.session_state.pipeline_running = True
+                                        st.session_state.research_topic = st.session_state.pending_research_topic
+                                        st.rerun()
+                                    except Exception as e:
+                                        st.error("Invalid API Key! Please verify and try again.")
 
 
     # ── Pipeline Execution (Phase 2 integration) ──
@@ -570,7 +650,20 @@ The field is moving towards more generalized models that can handle diverse data
                     st.rerun()
                     
                 except Exception as e:
-                    status.update(label=f"Pipeline Failed: {str(e)}", state="error", expanded=True)
+                    error_msg = str(e)
+                    if "API key not valid" in error_msg or "API_KEY_INVALID" in error_msg or "400" in error_msg:
+                        status.update(label="Pipeline Failed: Invalid API Key", state="error", expanded=True)
+                        st.error("🔒 **Authentication Error**: The Gemini API Key you provided is invalid or expired. Please update it in the left sidebar.")
+                    else:
+                        status.update(label=f"Pipeline Failed: {error_msg}", state="error", expanded=True)
+                    
+                    st.session_state.pipeline_running = False
+                    
+                    # Provide an immediate recovery button
+                    if st.button("← Go Back & Try Again", type="primary"):
+                        st.session_state.artifacts = {}
+                        st.rerun()
+                        
                     st.stop()
         
         # Render Final Markdown if available

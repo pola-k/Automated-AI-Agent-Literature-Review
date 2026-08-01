@@ -108,12 +108,12 @@ def applying_filters(papers: list, temporal_filters: list[int], categories : lis
 
     return filtered_papers
 
-def PaperRetrieval(planner_output: dict, max_results: int = 1):
-    temporal_filters = planner_output["temporal_filters"]
+def PaperRetrieval(planner_output: dict, max_results: int = 1, start_year: int = None, user_categories: list = None):
+    temporal_filters = [start_year] if start_year is not None else planner_output["temporal_filters"]
     study_type_filters = planner_output["study_type_filters"]
     search_queries = planner_output["search_queries"]
     keywords = planner_output["keywords"]
-    categories = planner_output["categories"]
+    categories = user_categories if user_categories else planner_output["categories"]
 
     study_type_filters = list(set([s.lower() for s in study_type_filters]))
     keywords = list(set([k.lower() for k in keywords]))

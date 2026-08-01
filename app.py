@@ -2,6 +2,7 @@ import streamlit as st
 import os
 import time
 import dotenv
+from datetime import datetime
 from Planner import Planning
 from Retriever import PaperRetrieval
 from Summarizer import SummarizePapers
@@ -166,9 +167,23 @@ def inject_custom_css():
             border: none;
             border-top: 1px solid #F1F5F9;
             margin: 2rem 0;
+        /* Center Modal Dialogs Vertically */
+        div[data-testid="stModal"] {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+        }
+        div[data-testid="stModal"] > div,
+        div[role="dialog"] {
+            margin: auto !important;
+            top: auto !important;
+            transform: none !important;
         }
         </style>
     """, unsafe_allow_html=True)
+
+
+
 
 
 # ── Main Application ─────────────────────────────────────────────────────────
@@ -180,6 +195,10 @@ def main():
         st.session_state.pipeline_running = False
     if "artifacts" not in st.session_state:
         st.session_state.artifacts = {}
+    
+    if "rs_max_papers" not in st.session_state: st.session_state.rs_max_papers = 5
+    if "rs_start_year" not in st.session_state: st.session_state.rs_start_year = 2020
+    if "rs_categories" not in st.session_state: st.session_state.rs_categories = ["cs.AI", "cs.LG"]
 
     # Pill Navbar (floating centered capsule)
     st.markdown("""
@@ -219,66 +238,98 @@ def main():
 
     # ── Idle State (Input & Stepper) ──
     if not st.session_state.pipeline_running:
-        # Spacer
-        st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
+        idle_container = st.empty()
+        with idle_container.container():
+            # Spacer
+            st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
+            
+            c1, c2, c3 = st.columns([1, 2.5, 1])
+            with c2:
+                # Input
+                research_topic = st.text_area(
+                    "Research Topic",
+                    placeholder="e.g., Write a literature review on Nucleus Segmentation in Histopathology using Deep Learning",
+                    label_visibility="collapsed",
+                    height=90
+                )
+                
+                # Settings Expander
+                with st.expander("⚙️ Advanced Research Settings", expanded=False):
+                    sc1, sc2, sc3 = st.columns([1.2, 1, 1.5])
+                    with sc1:
+                        st.slider("Max Papers", min_value=1, max_value=20, key="rs_max_papers")
+                    with sc2:
+                        st.number_input("Start Year", min_value=2000, max_value=datetime.now().year, step=1, key="rs_start_year")
+                    with sc3:
+                        CATEGORY_NAMES = {
+                            "cs.AI": "Artificial Intelligence",
+                            "cs.LG": "Machine Learning",
+                            "cs.CV": "Computer Vision",
+                            "cs.CL": "Computation and Language",
+                            "cs.NE": "Neural and Evolutionary Computing",
+                            "cs.RO": "Robotics",
+                            "cs.HC": "Human-Computer Interaction",
+                            "cs.SE": "Software Engineering",
+                            "cs.CR": "Cryptography and Security",
+                            "cs.DC": "Distributed and Parallel Computing",
+                            "cs.IR": "Information Retrieval",
+                            "stat.ML": "Machine Learning - Statistics"
+                        }
+                        st.multiselect(
+                            "Categories", 
+                            options=list(CATEGORY_NAMES.keys()), 
+                            key="rs_categories",
+                            format_func=lambda x: CATEGORY_NAMES.get(x, x)
+                        )
+                
+                # Button
+                st.markdown("<div style='height: 1.25rem;'></div>", unsafe_allow_html=True)
+                start_btn = st.button("Generate Review  →", use_container_width=True, type="primary")
 
-        # Input
-        research_topic = st.text_area(
-            "Research Topic",
-            placeholder="e.g., Write a literature review on Nucleus Segmentation in Histopathology using Deep Learning",
-            label_visibility="collapsed",
-            height=90
-        )
+            # Pipeline Trigger
+            if start_btn and research_topic:
+                idle_container.empty()
+                st.session_state.pipeline_running = True
+                st.session_state.research_topic = research_topic
+                st.rerun()
 
-        # Button
-        st.markdown("<div style='height: 1.25rem;'></div>", unsafe_allow_html=True)
-        col1, col2, col3 = st.columns([1, 1, 1])
-        with col2:
-            start_btn = st.button("Generate Review  →", use_container_width=True, type="primary")
-
-        # Pipeline Trigger
-        if start_btn and research_topic:
-            st.session_state.pipeline_running = True
-            st.session_state.research_topic = research_topic
-            st.rerun()
-
-        # Pipeline stepper
-        st.markdown("""
-            <div style="background:linear-gradient(180deg,#F8FAFC,#F1F5F9);border-radius:24px;padding:3.5rem 2.5rem 2.5rem 2.5rem;margin-top:4rem;border:1px solid #E2E8F0;">
-                <div style="text-align:center;margin-bottom:3rem;">
-                    <div style="font-size:0.75rem;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#4F46E5;margin-bottom:0.5rem;">Pipeline</div>
-                    <div style="font-family:'Inter',sans-serif;font-size:1.6rem;font-weight:700;color:#0F172A;margin-bottom:0.5rem;">Five agents, one seamless workflow</div>
-                    <div style="font-size:0.92rem;color:#64748B;max-width:440px;margin:0 auto;line-height:1.6;">From topic to draft in minutes. Each stage builds on the last to produce a comprehensive review.</div>
+            # Pipeline stepper
+            st.markdown("""
+                <div style="background:linear-gradient(180deg,#F8FAFC,#F1F5F9);border-radius:24px;padding:3.5rem 2.5rem 2.5rem 2.5rem;margin-top:4rem;border:1px solid #E2E8F0;">
+                    <div style="text-align:center;margin-bottom:3rem;">
+                        <div style="font-size:0.75rem;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:#4F46E5;margin-bottom:0.5rem;">Pipeline</div>
+                        <div style="font-family:'Inter',sans-serif;font-size:1.6rem;font-weight:700;color:#0F172A;margin-bottom:0.5rem;">Five agents, one seamless workflow</div>
+                        <div style="font-size:0.92rem;color:#64748B;max-width:440px;margin:0 auto;line-height:1.6;">From topic to draft in minutes. Each stage builds on the last to produce a comprehensive review.</div>
+                    </div>
+                    <div style="display:flex;align-items:flex-start;gap:0;position:relative;">
+                        <div style="flex:1;text-align:center;position:relative;">
+                            <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.5rem;">
+                                <div style="width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#4F46E5,#3B82F6);color:white;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1rem;position:relative;z-index:2;box-shadow:0 4px 12px rgba(79,70,229,0.25);">1</div>
+                            </div>
+                            <div style="position:absolute;top:24px;left:50%;right:0;height:2px;background:linear-gradient(90deg,#818CF8,#C7D2FE);z-index:1;"></div>
+                            <div style="font-weight:600;color:#1E293B;font-size:1rem;margin-bottom:0.4rem;">Plan &amp; Retrieve</div>
+                            <div style="font-size:0.85rem;color:#64748B;line-height:1.6;padding:0 0.75rem;">Expands your topic into research questions, queries arXiv, and ranks the most relevant papers.</div>
+                        </div>
+                        <div style="flex:1;text-align:center;position:relative;">
+                            <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.5rem;">
+                                <div style="width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#7C3AED,#8B5CF6);color:white;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1rem;position:relative;z-index:2;box-shadow:0 4px 12px rgba(124,58,237,0.25);">2</div>
+                            </div>
+                            <div style="position:absolute;top:24px;left:0;right:50%;height:2px;background:linear-gradient(90deg,#C7D2FE,#A78BFA);z-index:1;"></div>
+                            <div style="position:absolute;top:24px;left:50%;right:0;height:2px;background:linear-gradient(90deg,#A78BFA,#C7D2FE);z-index:1;"></div>
+                            <div style="font-weight:600;color:#1E293B;font-size:1rem;margin-bottom:0.4rem;">Summarize &amp; Link</div>
+                            <div style="font-size:0.85rem;color:#64748B;line-height:1.6;padding:0 0.75rem;">Parses PDFs with GROBID, generates structured summaries, and links evidence to your questions.</div>
+                        </div>
+                        <div style="flex:1;text-align:center;position:relative;">
+                            <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.5rem;">
+                                <div style="width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#059669,#10B981);color:white;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1rem;position:relative;z-index:2;box-shadow:0 4px 12px rgba(5,150,105,0.25);">3</div>
+                            </div>
+                            <div style="position:absolute;top:24px;left:0;right:50%;height:2px;background:linear-gradient(90deg,#C7D2FE,#6EE7B7);z-index:1;"></div>
+                            <div style="font-weight:600;color:#1E293B;font-size:1rem;margin-bottom:0.4rem;">Synthesize Draft</div>
+                            <div style="font-size:0.85rem;color:#64748B;line-height:1.6;padding:0 0.75rem;">Produces a comprehensive, fully cited Markdown literature review with references.</div>
+                        </div>
+                    </div>
                 </div>
-                <div style="display:flex;align-items:flex-start;gap:0;position:relative;">
-                    <div style="flex:1;text-align:center;position:relative;">
-                        <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.5rem;">
-                            <div style="width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#4F46E5,#3B82F6);color:white;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1rem;position:relative;z-index:2;box-shadow:0 4px 12px rgba(79,70,229,0.25);">1</div>
-                        </div>
-                        <div style="position:absolute;top:24px;left:50%;right:0;height:2px;background:linear-gradient(90deg,#818CF8,#C7D2FE);z-index:1;"></div>
-                        <div style="font-weight:600;color:#1E293B;font-size:1rem;margin-bottom:0.4rem;">Plan &amp; Retrieve</div>
-                        <div style="font-size:0.85rem;color:#64748B;line-height:1.6;padding:0 0.75rem;">Expands your topic into research questions, queries arXiv, and ranks the most relevant papers.</div>
-                    </div>
-                    <div style="flex:1;text-align:center;position:relative;">
-                        <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.5rem;">
-                            <div style="width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#7C3AED,#8B5CF6);color:white;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1rem;position:relative;z-index:2;box-shadow:0 4px 12px rgba(124,58,237,0.25);">2</div>
-                        </div>
-                        <div style="position:absolute;top:24px;left:0;right:50%;height:2px;background:linear-gradient(90deg,#C7D2FE,#A78BFA);z-index:1;"></div>
-                        <div style="position:absolute;top:24px;left:50%;right:0;height:2px;background:linear-gradient(90deg,#A78BFA,#C7D2FE);z-index:1;"></div>
-                        <div style="font-weight:600;color:#1E293B;font-size:1rem;margin-bottom:0.4rem;">Summarize &amp; Link</div>
-                        <div style="font-size:0.85rem;color:#64748B;line-height:1.6;padding:0 0.75rem;">Parses PDFs with GROBID, generates structured summaries, and links evidence to your questions.</div>
-                    </div>
-                    <div style="flex:1;text-align:center;position:relative;">
-                        <div style="display:flex;align-items:center;justify-content:center;margin-bottom:1.5rem;">
-                            <div style="width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#059669,#10B981);color:white;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1rem;position:relative;z-index:2;box-shadow:0 4px 12px rgba(5,150,105,0.25);">3</div>
-                        </div>
-                        <div style="position:absolute;top:24px;left:0;right:50%;height:2px;background:linear-gradient(90deg,#C7D2FE,#6EE7B7);z-index:1;"></div>
-                        <div style="font-weight:600;color:#1E293B;font-size:1rem;margin-bottom:0.4rem;">Synthesize Draft</div>
-                        <div style="font-size:0.85rem;color:#64748B;line-height:1.6;padding:0 0.75rem;">Produces a comprehensive, fully cited Markdown literature review with references.</div>
-                    </div>
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
+            """, unsafe_allow_html=True)
 
 
     # ── Pipeline Execution (Phase 2 integration) ──
@@ -293,9 +344,58 @@ def main():
         if "literature_review" not in st.session_state:
             with head_col2:
                 if st.button("✖ Cancel", use_container_width=True):
-                    st.session_state.pipeline_running = False
-                    st.session_state.artifacts = {}
+                    st.session_state.show_cancel_modal = True
                     st.rerun()
+
+        modal_placeholder = st.empty()
+        
+        if st.session_state.get("show_cancel_modal", False):
+            with modal_placeholder.container():
+                # Native CSS Modal Overlay
+                st.markdown("""
+                <style>
+                .custom-overlay {
+                    position: fixed;
+                    top: 0; left: 0; width: 100vw; height: 100vh;
+                    background: rgba(15,23,42,0.6);
+                    z-index: 999998;
+                    backdrop-filter: blur(4px);
+                }
+                /* Target ONLY the specific container holding the buttons, avoiding root app block */
+                div[data-testid="stVerticalBlock"]:has(> div.element-container .modal-btn-hook) {
+                    position: fixed !important;
+                    top: 50% !important;
+                    left: 50% !important;
+                    transform: translate(-50%, -50%) !important;
+                    z-index: 1000000 !important;
+                    width: 450px !important;
+                    background: white !important;
+                    padding: 2.5rem !important;
+                    border-radius: 16px !important;
+                    box-shadow: 0 20px 40px rgba(0,0,0,0.25) !important;
+                    border: 1px solid #E2E8F0 !important;
+                }
+                </style>
+                <div class="custom-overlay"></div>
+            """, unsafe_allow_html=True)
+            
+                modal_ui = st.container()
+                with modal_ui:
+                    st.markdown("<div class='modal-btn-hook'></div>", unsafe_allow_html=True)
+                    st.markdown("<h3 style='margin-top:0;text-align:center;color:#0F172A;font-family:\"Inter\",sans-serif;font-size:1.4rem;'>⚠️ Cancel Pipeline?</h3>", unsafe_allow_html=True)
+                    st.markdown("<p style='text-align:center;color:#475569;margin-bottom:1.5rem;font-size:0.95rem;line-height:1.5;'>Are you sure you want to stop the research pipeline? All intermediate progress will be lost.</p>", unsafe_allow_html=True)
+                    
+                    col1, col2 = st.columns([1, 1])
+                    with col1:
+                        if st.button("No, Continue", use_container_width=True):
+                            st.session_state.show_cancel_modal = False
+                            st.rerun()
+                    with col2:
+                        if st.button("Yes, Cancel", use_container_width=True, type="primary"):
+                            st.session_state.show_cancel_modal = False
+                            st.session_state.pipeline_running = False
+                            st.session_state.artifacts = {}
+                            st.rerun()
         
         # State to store final result
         if "literature_review" not in st.session_state:
@@ -304,36 +404,48 @@ def main():
                 try:
                     if MOCK_MODE:
                         # --- MOCK PIPELINE ---
-                        st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
-                        time.sleep(1.5)
-                        st.session_state.artifacts['research_questions'] = [
-                            "What are the latest architectures for nucleus segmentation?",
-                            "How do these models handle overlapping domains?"
-                        ]
+                        if 'research_questions' not in st.session_state.artifacts:
+                            st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
+                            time.sleep(1.5)
+                            st.session_state.artifacts['research_questions'] = [
+                                "What are the latest architectures for nucleus segmentation?",
+                                "How do these models handle overlapping domains?"
+                            ]
+                        else:
+                            st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
                         
-                        st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
-                        time.sleep(2.0)
-                        st.session_state.artifacts['retrieved_papers'] = [
-                            {"title": "Deep Learning in Histopathology", "authors": ["Smith et al."], "pdf_url": "#"},
-                            {"title": "Zero-shot Nucleus Segmentation", "authors": ["Doe et al."], "pdf_url": "#"}
-                        ]
+                        if 'retrieved_papers' not in st.session_state.artifacts:
+                            st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
+                            time.sleep(2.0)
+                            st.session_state.artifacts['retrieved_papers'] = [
+                                {"title": "Deep Learning in Histopathology", "authors": ["Smith et al."], "pdf_url": "#"},
+                                {"title": "Zero-shot Nucleus Segmentation", "authors": ["Doe et al."], "pdf_url": "#"}
+                            ]
+                        else:
+                            st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
                         
-                        st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
-                        time.sleep(2.5)
-                        st.session_state.artifacts['summaries'] = {
-                            "Deep Learning in Histopathology": {"full_summary": "This paper proposes a novel attention mechanism that improves nucleus segmentation by 15% on standard datasets."},
-                            "Zero-shot Nucleus Segmentation": {"full_summary": "Zero-shot capabilities are explored using Vision Transformers, offering highly robust domain generalization."}
-                        }
-                        
-                        st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
-                        time.sleep(1.5)
-                        st.session_state.artifacts['linked_evidence'] = {
-                            "Deep Learning in Histopathology": {
-                                "linked_questions": [
-                                    {"question": "What are the latest architectures for nucleus segmentation?", "relevance": "high", "evidence": "Attention mechanisms (Smith et al.)"}
-                                ]
+                        if 'summaries' not in st.session_state.artifacts:
+                            st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
+                            time.sleep(2.5)
+                            st.session_state.artifacts['summaries'] = {
+                                "Deep Learning in Histopathology": {"full_summary": "This paper proposes a novel attention mechanism that improves nucleus segmentation by 15% on standard datasets."},
+                                "Zero-shot Nucleus Segmentation": {"full_summary": "Zero-shot capabilities are explored using Vision Transformers, offering highly robust domain generalization."}
                             }
-                        }
+                        else:
+                            st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
+                        
+                        if 'linked_evidence' not in st.session_state.artifacts:
+                            st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
+                            time.sleep(1.5)
+                            st.session_state.artifacts['linked_evidence'] = {
+                                "Deep Learning in Histopathology": {
+                                    "linked_questions": [
+                                        {"question": "What are the latest architectures for nucleus segmentation?", "relevance": "high", "evidence": "Attention mechanisms (Smith et al.)"}
+                                    ]
+                                }
+                            }
+                        else:
+                            st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
                         
                         st.write("✍️ **Agent 5:** Synthesizing final markdown literature review...")
                         time.sleep(2.0)
@@ -362,29 +474,46 @@ The field is moving towards more generalized models that can handle diverse data
                     else:
                         # --- ACTUAL PIPELINE ---
                         # 1. Planning
-                        st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
-                        planning_output = Planning(st.session_state.research_topic)
-                        research_questions = planning_output["research_questions"]
-                        st.session_state.artifacts['research_questions'] = research_questions
+                        if 'research_questions' not in st.session_state.artifacts:
+                            st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
+                            planning_output = Planning(st.session_state.research_topic)
+                            st.session_state.artifacts['research_questions'] = planning_output["research_questions"]
+                            st.session_state.planning_output = planning_output # Cache full output
+                        else:
+                            st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
                         
                         # 2. Retrieval
-                        st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
-                        paper_retrieved = PaperRetrieval(planning_output, 5)
-                        st.session_state.artifacts['retrieved_papers'] = paper_retrieved
+                        if 'retrieved_papers' not in st.session_state.artifacts:
+                            st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
+                            paper_retrieved = PaperRetrieval(
+                                st.session_state.planning_output,
+                                max_results=st.session_state.rs_max_papers,
+                                start_year=st.session_state.rs_start_year,
+                                user_categories=st.session_state.rs_categories
+                            )
+                            st.session_state.artifacts['retrieved_papers'] = paper_retrieved
+                        else:
+                            st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
                         
                         # 3. Summarization
-                        st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
-                        summarizer_results = SummarizePapers(paper_retrieved)
-                        st.session_state.artifacts['summaries'] = summarizer_results
+                        if 'summaries' not in st.session_state.artifacts:
+                            st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
+                            summarizer_results = SummarizePapers(st.session_state.artifacts['retrieved_papers'])
+                            st.session_state.artifacts['summaries'] = summarizer_results
+                        else:
+                            st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
                         
                         # 4. Linking
-                        st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
-                        linker_results = LinkQuestions(summarizer_results, research_questions)
-                        st.session_state.artifacts['linked_evidence'] = linker_results
+                        if 'linked_evidence' not in st.session_state.artifacts:
+                            st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
+                            linker_results = LinkQuestions(st.session_state.artifacts['summaries'], st.session_state.artifacts['research_questions'])
+                            st.session_state.artifacts['linked_evidence'] = linker_results
+                        else:
+                            st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
                         
                         # 5. Synthesizing
                         st.write("✍️ **Agent 5:** Synthesizing final markdown literature review...")
-                        literature_review = GenerateLiteratureReview(linker_results, research_questions, summarizer_results)
+                        literature_review = GenerateLiteratureReview(st.session_state.artifacts['linked_evidence'], st.session_state.artifacts['research_questions'], st.session_state.artifacts['summaries'])
                     
                     # Save to state
                     st.session_state.literature_review = literature_review

@@ -14,9 +14,6 @@ from Linker import LinkQuestions
 from Synthesizer import GenerateLiteratureReview
 from DB_UTILS import createDatabase
 
-# Toggle this to False to run the actual 30-min AI pipeline
-MOCK_MODE = False
-
 # ── Environment & DB Setup ───────────────────────────────────────────────────
 dotenv.load_dotenv()
 DOWNLOAD_PATH = os.getenv("DOWNLOAD_PATH", "downloads")
@@ -485,153 +482,51 @@ def main():
         
         # State to store final result
         if "literature_review" not in st.session_state:
-            st.info("⏱️ **Note:** The complete research process may take **30–45 minutes** to finish. Please leave this tab open.", icon="ℹ️")
+            st.info("⏱️ **Note:** The complete research process may take **10–15 minutes** to finish. Please leave this tab open.", icon="ℹ️")
             with st.status("Initializing AI Agents...", expanded=True) as status:
                 try:
-                    if MOCK_MODE:
-                        # --- MOCK PIPELINE ---
-                        if 'research_questions' not in st.session_state.artifacts:
-                            st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
-                            time.sleep(1.5)
-                            st.session_state.artifacts['research_questions'] = [
-                                "What are the latest architectures for nucleus segmentation?",
-                                "How do these models handle overlapping domains?",
-                                "What is the impact of semi-supervised learning on annotation costs?",
-                                "How do vision transformers compare to traditional CNNs in this space?",
-                                "What are the most common loss functions used for multi-class segmentation?",
-                                "How do researchers tackle extreme class imbalance in histology datasets?",
-                                "What role does data augmentation play in preventing overfitting?",
-                                "Can contrastive learning improve feature extraction for rare cell types?",
-                                "How do deployment constraints affect the choice of segmentation architecture?",
-                                "What are the ethical implications of automated diagnostic systems?"
-                            ]
-                        else:
-                            st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
-                        
-                        if 'retrieved_papers' not in st.session_state.artifacts:
-                            st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
-                            time.sleep(2.0)
-                            st.session_state.artifacts['retrieved_papers'] = [
-                                {"title": "Deep Learning in Histopathology", "authors": ["Smith et al.", "Jones A.", "Lee K."], "pdf_url": "#"},
-                                {"title": "Zero-shot Nucleus Segmentation", "authors": ["Doe et al.", "Wang Y."], "pdf_url": "#"},
-                                {"title": "Transformer-based Instance Segmentation", "authors": ["Chen H.", "Liu Z."], "pdf_url": "#"},
-                                {"title": "Semi-supervised Cell Tracking", "authors": ["Martinez J.", "Garcia R."], "pdf_url": "#"},
-                                {"title": "Robust Loss Functions for Medical Imaging", "authors": ["Kumar P.", "Singh S."], "pdf_url": "#"},
-                                {"title": "Contrastive Learning in Digital Pathology", "authors": ["Anderson V.", "Wilson T."], "pdf_url": "#"},
-                                {"title": "Efficient ViTs for Mobile Deployment", "authors": ["Taylor M.", "Brown D."], "pdf_url": "#"}
-                            ]
-                        else:
-                            st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
-                        
-                        if 'summaries' not in st.session_state.artifacts:
-                            st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
-                            time.sleep(2.5)
-                            st.session_state.artifacts['summaries'] = {
-                                "Deep Learning in Histopathology": {"full_summary": "This paper proposes a novel attention mechanism that improves nucleus segmentation by 15% on standard datasets. It extensively tests on overlapping and noisy cells, demonstrating a significant reduction in false positives compared to baseline Unet architectures. The authors also release a new annotated dataset for benchmarking."},
-                                "Zero-shot Nucleus Segmentation": {"full_summary": "Zero-shot capabilities are explored using Vision Transformers, offering highly robust domain generalization. The study emphasizes the ability of ViTs to adapt to unseen tissue types without requiring fine-tuning, which dramatically lowers deployment friction in clinical settings."},
-                                "Transformer-based Instance Segmentation": {"full_summary": "Focuses on separating tightly clustered cells using a bespoke Swin Transformer. The methodology relies on a dual-branch output predicting both semantic classes and instance boundaries, achieving SOTA on the PanNuke dataset."},
-                                "Semi-supervised Cell Tracking": {"full_summary": "Leverages unlabelled temporal sequences to train a spatio-temporal graph convolutional network. By using pseudo-labels generated from optical flow, the authors reduce the need for manual cell tracking annotations by over 80% while maintaining comparable accuracy."},
-                                "Robust Loss Functions for Medical Imaging": {"full_summary": "Analyzes the failure modes of standard Cross-Entropy and Dice loss when faced with extreme class imbalance. Proposes a dynamically weighted Focal-Tversky loss that adapts based on batch-level class distribution."}
-                            }
-                        else:
-                            st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
-                        
-                        if 'linked_evidence' not in st.session_state.artifacts:
-                            st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
-                            time.sleep(1.5)
-                            st.session_state.artifacts['linked_evidence'] = {
-                                "Deep Learning in Histopathology": {
-                                    "linked_questions": [
-                                        {"question": "What are the latest architectures for nucleus segmentation?", "relevance": "high", "evidence": "Attention mechanisms improve segmentation by 15% (Smith et al.)"},
-                                        {"question": "How do these models handle overlapping domains?", "relevance": "medium", "evidence": "Reduces false positives in overlapping cells"}
-                                    ]
-                                },
-                                "Zero-shot Nucleus Segmentation": {
-                                    "linked_questions": [
-                                        {"question": "How do vision transformers compare to traditional CNNs in this space?", "relevance": "high", "evidence": "ViTs offer highly robust domain generalization without fine-tuning."}
-                                    ]
-                                },
-                                "Transformer-based Instance Segmentation": {
-                                    "linked_questions": [
-                                        {"question": "What are the latest architectures for nucleus segmentation?", "relevance": "high", "evidence": "Bespoke Swin Transformer with dual-branch output."}
-                                    ]
-                                },
-                                "Robust Loss Functions for Medical Imaging": {
-                                    "linked_questions": [
-                                        {"question": "What are the most common loss functions used for multi-class segmentation?", "relevance": "high", "evidence": "Proposes a dynamically weighted Focal-Tversky loss to replace standard Cross-Entropy."}
-                                    ]
-                                }
-                            }
-                        else:
-                            st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
-                        
-                        st.write("✍️ **Agent 5:** Synthesizing final markdown literature review...")
-                        time.sleep(2.0)
-                        
-                        literature_review = f"""# 🔬 Literature Review: {st.session_state.research_topic}
-
-## Abstract
-This is a synthesized literature review generated by the LitAgent pipeline. Recent advancements in this field have significantly improved the accuracy and robustness of related tasks.
-
-## 1. Introduction
-The automated analysis of complex data relies heavily on accurate extraction and synthesis. This document reviews the most relevant literature retrieved from arXiv.
-
-### 1.1 Challenges
-- Variations in dataset quality
-- Overlapping domains
-- High computational density
-
-## 2. Methodology
-Many recent works utilize advanced deep learning architectures. **Smith et al. (2023)** proposed a novel attention-based framework that achieves state-of-the-art results.
-
-> "Deep learning models have revolutionized complex data analysis." - *Agent 4 Linked Evidence*
-
-## 3. Conclusion
-The field is moving towards more generalized models that can handle diverse datasets with zero-shot capabilities.
-"""
+                    # --- ACTUAL PIPELINE ---
+                    # 1. Planning
+                    if 'research_questions' not in st.session_state.artifacts:
+                        st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
+                        planning_output = asyncio.run(Planning(st.session_state.research_topic))
+                        st.session_state.artifacts['research_questions'] = planning_output["research_questions"]
+                        st.session_state.planning_output = planning_output # Cache full output
                     else:
-                        # --- ACTUAL PIPELINE ---
-                        # 1. Planning
-                        if 'research_questions' not in st.session_state.artifacts:
-                            st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
-                            planning_output = asyncio.run(Planning(st.session_state.research_topic))
-                            st.session_state.artifacts['research_questions'] = planning_output["research_questions"]
-                            st.session_state.planning_output = planning_output # Cache full output
-                        else:
-                            st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
-                        
-                        # 2. Retrieval
-                        if 'retrieved_papers' not in st.session_state.artifacts:
-                            st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
-                            paper_retrieved = asyncio.run(PaperRetrieval(
-                                st.session_state.planning_output,
-                                max_results=st.session_state.rs_max_papers,
-                                start_year=st.session_state.rs_start_year,
-                                user_categories=st.session_state.rs_categories
-                            ))
-                            st.session_state.artifacts['retrieved_papers'] = paper_retrieved
-                        else:
-                            st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
-                        
-                        # 3. Summarization
-                        if 'summaries' not in st.session_state.artifacts:
-                            st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
-                            summarizer_results = asyncio.run(SummarizePapers(st.session_state.artifacts['retrieved_papers']))
-                            st.session_state.artifacts['summaries'] = summarizer_results
-                        else:
-                            st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
-                        
-                        # 4. Linking
-                        if 'linked_evidence' not in st.session_state.artifacts:
-                            st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
-                            linker_results = asyncio.run(LinkQuestions(st.session_state.artifacts['summaries'], st.session_state.artifacts['research_questions']))
-                            st.session_state.artifacts['linked_evidence'] = linker_results
-                        else:
-                            st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
-                        
-                        # 5. Synthesizing
-                        st.write("✍️ **Agent 5:** Synthesizing final markdown literature review...")
-                        literature_review = asyncio.run(GenerateLiteratureReview(st.session_state.artifacts['linked_evidence'], st.session_state.artifacts['research_questions'], st.session_state.artifacts['summaries']))
+                        st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
+                    
+                    # 2. Retrieval
+                    if 'retrieved_papers' not in st.session_state.artifacts:
+                        st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
+                        paper_retrieved = asyncio.run(PaperRetrieval(
+                            st.session_state.planning_output,
+                            max_results=st.session_state.rs_max_papers,
+                            start_year=st.session_state.rs_start_year,
+                            user_categories=st.session_state.rs_categories
+                        ))
+                        st.session_state.artifacts['retrieved_papers'] = paper_retrieved
+                    else:
+                        st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
+                    
+                    # 3. Summarization
+                    if 'summaries' not in st.session_state.artifacts:
+                        st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
+                        summarizer_results = asyncio.run(SummarizePapers(st.session_state.artifacts['retrieved_papers']))
+                        st.session_state.artifacts['summaries'] = summarizer_results
+                    else:
+                        st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
+                    
+                    # 4. Linking
+                    if 'linked_evidence' not in st.session_state.artifacts:
+                        st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
+                        linker_results = asyncio.run(LinkQuestions(st.session_state.artifacts['summaries'], st.session_state.artifacts['research_questions']))
+                        st.session_state.artifacts['linked_evidence'] = linker_results
+                    else:
+                        st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
+                    
+                    # 5. Synthesizing
+                    st.write("✍️ **Agent 5:** Synthesizing final markdown literature review...")
+                    literature_review = asyncio.run(GenerateLiteratureReview(st.session_state.artifacts['linked_evidence'], st.session_state.artifacts['research_questions'], st.session_state.artifacts['summaries']))
                     
                     # Save to state
                     st.session_state.literature_review = literature_review

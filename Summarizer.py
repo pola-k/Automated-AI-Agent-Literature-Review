@@ -1,16 +1,30 @@
 import os
+import asyncio
 import dotenv
 from langchain_community.document_loaders.parsers import GrobidParser
 from langchain_core.document_loaders import Blob
 from langchain_core.prompts import PromptTemplate
-from llm import llm
-import time
+from llm import get_llm
+import streamlit as st
+
+def check_cancel():
+    if not st.session_state.get("pipeline_running", True):
+        raise InterruptedError("Pipeline was cancelled by the user.")
+
 from DB_UTILS import RetrievePaperSummary, AddPaperSummary
 
 dotenv.load_dotenv()
 DOWNLOAD_PATH = os.getenv("DOWNLOAD_PATH")
 
 parser = GrobidParser(segment_sentences=False)
+
+# Semaphore to cap concurrent Gemini API calls, dynamically mapped to event loop
+_llm_semaphores = {}
+def _get_semaphore():
+    loop = asyncio.get_running_loop()
+    if loop not in _llm_semaphores:
+        _llm_semaphores[loop] = asyncio.Semaphore(5)
+    return _llm_semaphores[loop]
 
 section_prompt_template = PromptTemplate(
     input_variables=["paper_title", "section_title", "section_text"],
@@ -45,51 +59,122 @@ full_summary_prompt_template = PromptTemplate(
 
     Section summaries (from all sections of the paper): {section_summaries}""")
 
-def SummarizePapers(retrieved_papers: list):
-    structured_pdf = {}
-    final_summaries = {}
 
-    for paper in retrieved_papers:
-        entry_id = paper["entry_id"]
-        paper_title = paper["title"]
+def _sync_parse_pdf(file_path: str, paper_title: str) -> dict:
+    """Synchronous GROBID parsing — called via run_in_executor."""
+    blob = Blob(path=file_path)
+    parsed_paper = parser.parse(blob)
 
-        retrieved_summary = RetrievePaperSummary(entry_id)
-        if retrieved_summary is not None:
-            final_summaries[paper_title] = {"full_summary": retrieved_summary}
+    structured = {}
+    for docs in parsed_paper:
+        section = docs.metadata.get("section_title", "Unknown Section")
+        page_content = docs.page_content.strip()
+        if not page_content:
             continue
+        structured.setdefault(section, "")
+        structured[section] += page_content + "\n"
+    
+    return structured
 
-        file_path = paper["downloaded_path"]
-        blob = Blob(path=file_path)
-        parsed_paper = parser.parse(blob)
 
-        structured_pdf.setdefault(paper_title, {})
-        for docs in parsed_paper:
-            section = docs.metadata.get("section_title", "Unknown Section")
-            page_content = docs.page_content.strip()
-            if not page_content:
-                continue
+async def _summarize_section(paper_title: str, section_title: str, section_text: str) -> tuple:
+    """Summarize a single section with rate-limited LLM call."""
+    async with _get_semaphore():
+        llm = get_llm()
+        check_cancel()
+        prompt = section_prompt_template.format(
+            paper_title=paper_title,
+            section_title=section_title,
+            section_text=section_text
+        )
+        response = await llm.ainvoke(prompt)
+        response_text = response.content if hasattr(response, "content") else response
+        return (section_title, response_text)
 
-            structured_pdf[paper_title].setdefault(section, "")
-            structured_pdf[paper_title][section] += page_content + "\n"
 
-        section_summaries = {}
+async def _summarize_one_paper(paper: dict) -> tuple:
+    """Process a single paper: parse PDF → summarize sections concurrently → generate full summary."""
+    check_cancel()
+    entry_id = paper["entry_id"]
+    paper_title = paper["title"]
 
-        for section_title, section_text in structured_pdf[paper_title].items():
-            prompt = section_prompt_template.format(paper_title=paper_title, section_title=section_title, section_text=section_text)
-            response = llm.invoke(prompt)
-            response_text = response.content if hasattr(response, "content") else response
-            section_summaries[section_title] = response_text
+    # Check cache first
+    retrieved_summary = await RetrievePaperSummary(entry_id)
+    if retrieved_summary is not None:
+        return (paper_title, {"full_summary": retrieved_summary})
 
-        summaries = {k: v for k, v in section_summaries.items()}
-        merged_summaries_text = "\n\n".join([f"{sec}: {summ}" for sec, summ in summaries.items()])
+    # Guard: ensure downloaded_path exists and file is present
+    file_path = paper.get("downloaded_path")
+    if not file_path or not os.path.exists(file_path):
+        print(f"⚠ Skipping {paper_title}: PDF file not found at {file_path}")
+        # Fallback: use the abstract as a minimal summary
+        fallback = paper.get("abstract", "No summary available — PDF was not accessible.")
+        return (paper_title, {"full_summary": fallback})
 
-        full_summary_prompt = full_summary_prompt_template.format(paper_title=paper_title, section_summaries=merged_summaries_text)
-        response = llm.invoke(full_summary_prompt)
+    # Parse PDF synchronously in thread pool (GROBID is sync)
+    try:
+        loop = asyncio.get_running_loop()
+        structured_sections = await loop.run_in_executor(None, _sync_parse_pdf, file_path, paper_title)
+    except Exception as e:
+        print(f"⚠ GROBID parsing failed for {paper_title}: {e}")
+        fallback = paper.get("abstract", "No summary available — PDF parsing failed.")
+        return (paper_title, {"full_summary": fallback})
 
-        full_summary_text = response.content if hasattr(response, "content") else response
+    # Guard: if GROBID returned nothing (corrupted/empty PDF)
+    if not structured_sections:
+        print(f"⚠ No sections extracted from {paper_title}, using abstract as fallback")
+        fallback = paper.get("abstract", "No summary available — no sections extracted.")
+        return (paper_title, {"full_summary": fallback})
 
-        final_summaries[paper_title] = {"full_summary": full_summary_text}
+    # Summarize ALL sections concurrently
+    section_tasks = [
+        _summarize_section(paper_title, sec_title, sec_text)
+        for sec_title, sec_text in structured_sections.items()
+    ]
+    section_results = await asyncio.gather(*section_tasks, return_exceptions=True)
+    
+    # Filter out failed section summaries
+    section_summaries = {}
+    for result in section_results:
+        if isinstance(result, Exception):
+            print(f"⚠ Section summarization failed for {paper_title}: {result}")
+            continue
+        section_summaries[result[0]] = result[1]
+    
+    if not section_summaries:
+        print(f"⚠ All section summaries failed for {paper_title}, using abstract")
+        fallback = paper.get("abstract", "No summary available — summarization failed.")
+        return (paper_title, {"full_summary": fallback})
 
-        AddPaperSummary(entry_id, final_summaries[paper_title]["full_summary"])
+    # Generate full summary from section summaries
+    merged_summaries_text = "\n\n".join([f"{sec}: {summ}" for sec, summ in section_summaries.items()])
+    async with _get_semaphore():
+        llm = get_llm()
+        check_cancel()
+        full_summary_prompt = full_summary_prompt_template.format(
+            paper_title=paper_title,
+            section_summaries=merged_summaries_text
+        )
+        response = await llm.ainvoke(full_summary_prompt)
 
-    return final_summaries
+    full_summary_text = response.content if hasattr(response, "content") else response
+
+    # Cache to DB
+    await AddPaperSummary(entry_id, full_summary_text)
+
+    return (paper_title, {"full_summary": full_summary_text})
+
+
+async def SummarizePapers(retrieved_papers: list):
+    """Summarize all papers concurrently with two-level parallelism."""
+    tasks = [_summarize_one_paper(paper) for paper in retrieved_papers]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    successful_summaries = {}
+    for result in results:
+        if isinstance(result, Exception):
+            print(f"⚠ Top-level summarization failure: {result}")
+            continue
+        successful_summaries[result[0]] = result[1]
+        
+    return successful_summaries

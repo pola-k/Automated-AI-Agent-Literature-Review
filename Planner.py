@@ -1,7 +1,7 @@
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.prompts import PromptTemplate
 from pydantic import BaseModel, Field
-from llm import llm
+from llm import get_llm
 
 class PlannerOutput(BaseModel):
     research_questions: list[str] = Field(description="A list of generated research questions from the user input")
@@ -79,9 +79,10 @@ planner_prompt_template = PromptTemplate(
 
 
 
-def Planning(research_question: str):
+async def Planning(research_question: str):
     planner_prompt = planner_prompt_template.format(research_question=research_question)
-    planner_output = llm.invoke(planner_prompt)
+    llm = get_llm()
+    planner_output = await llm.ainvoke(planner_prompt)
     planner_output = planner_output.content if hasattr(planner_output, "content") else planner_output
     parsed_planner_output = planner_output_parser.parse(planner_output)
     return parsed_planner_output

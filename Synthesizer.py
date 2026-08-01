@@ -1,4 +1,4 @@
-from llm import llm
+from llm import get_llm
 from langchain_core.prompts import PromptTemplate
 import json
 
@@ -81,10 +81,11 @@ synthesizer_prompt_template = PromptTemplate(
                 {research_questions}""")
 
 
-def GenerateLiteratureReview(linker_result: dict, research_questions: list[str], summaries: dict):
+async def GenerateLiteratureReview(linker_result: dict, research_questions: list[str], summaries: dict):
     paper_summaries = json.dumps(summaries)
     paper_findings = json.dumps(linker_result)
     synthesizer_prompt = synthesizer_prompt_template.format(paper_findings=paper_findings, paper_summaries=paper_summaries, research_questions=research_questions)
-    response = llm.invoke(synthesizer_prompt)
+    llm = get_llm()
+    response = await llm.ainvoke(synthesizer_prompt)
     response = response.content if hasattr(response, "content") else response
     return response    

@@ -1,6 +1,8 @@
 .env
+venv/
 Downloads/
 __pycache__
 Draft*.md
 Draft*.txt
 PaperDB.db
+summaries.db

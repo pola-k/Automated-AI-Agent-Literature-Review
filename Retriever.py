@@ -1,20 +1,26 @@
 import arxiv
-from llm import embedding_model
+from llm import get_embedding_model
 from datetime import datetime
 import numpy as np
 import os
+import asyncio
 import dotenv
-import requests
+import aiohttp
 import re
-import time
 from DB_UTILS import checkPaperExists, AddPaper, GetPaperScore
+import streamlit as st
+
+def check_cancel():
+    if not st.session_state.get("pipeline_running", True):
+        raise InterruptedError("Pipeline was cancelled by the user.")
 
 dotenv.load_dotenv()
 DOWNLOAD_PATH = os.getenv("DOWNLOAD_PATH")
 
 curr_year = int(datetime.now().strftime("%Y"))
 
-def retrieve_papers(arxiv_queries: list[str], max_results: int = 1):
+def _sync_retrieve_papers(arxiv_queries: list[str], max_results: int = 1):
+    """Synchronous arXiv search — called via asyncio.to_thread() for concurrency."""
     client = arxiv.Client(page_size=max_results, delay_seconds=3, num_retries=3)
     results = []
 
@@ -43,6 +49,10 @@ def retrieve_papers(arxiv_queries: list[str], max_results: int = 1):
 
     return results
 
+async def retrieve_papers(arxiv_queries: list[str], max_results: int = 1):
+    """Async wrapper: offloads sync arxiv library to a thread pool."""
+    return await asyncio.to_thread(_sync_retrieve_papers, arxiv_queries, max_results)
+
 def cosine_similarity(abstract_embeddings, keywords_embeddings, return_avg: bool = False):
     abstract_array = np.array(abstract_embeddings)
     scores = []
@@ -54,17 +64,16 @@ def cosine_similarity(abstract_embeddings, keywords_embeddings, return_avg: bool
         return max(scores)
     return np.mean(scores)
 
-def applying_filters(papers: list, temporal_filters: list[int], categories : list[str], study_type_embeddings : list[list[float]], keywords_embeddings : list[list[float]]):
+async def applying_filters(papers: list, temporal_filters: list[int], categories : list[str], study_type_embeddings : list[list[float]], keywords_embeddings : list[list[float]]):
     filtered_papers = []
     year = temporal_filters[0]
 
     for paper in papers:
         entry_id = paper["entry_id"]
-        if checkPaperExists(entry_id):
-            score = GetPaperScore(entry_id)
+        if await checkPaperExists(entry_id):
+            score = await GetPaperScore(entry_id)
             paper["score"] = score
             filtered_papers.append(paper)
-            time.sleep(2)
             continue
 
         published_year = int(paper["published"].split("-")[0])
@@ -77,12 +86,15 @@ def applying_filters(papers: list, temporal_filters: list[int], categories : lis
             print(f"Filtering {paper['title']} because the abstract is very small")
             continue
 
-        abstract_embeddings = embedding_model.embed_query(abstract)
+        abstract_instruction = f"task: retrieval_document | text: {abstract}"
+        embedding_model = get_embedding_model()
+        abstract_embeddings = await embedding_model.aembed_query(abstract_instruction)
         semantic_score = cosine_similarity(abstract_embeddings, keywords_embeddings)
         
         title = paper["title"].lower()
         text = (title + " " + abstract)
-        text_embeddings = embedding_model.embed_query(text)
+        text_instruction = f"task: retrieval_document | title: {title} | text: {abstract}"
+        text_embeddings = await embedding_model.aembed_query(text_instruction)
         study_type_score = cosine_similarity(text_embeddings, study_type_embeddings, True)
         multiplying_factor = 1 + 0.3 * study_type_score
 
@@ -94,60 +106,88 @@ def applying_filters(papers: list, temporal_filters: list[int], categories : lis
         
         paper["score"] = float(score)
         filtered_papers.append(paper)
-        AddPaper(entry_id, score, published_year, abstract, title)
-        time.sleep(2)
+        await AddPaper(entry_id, score, published_year, abstract, title)
 
     return filtered_papers
 
-def PaperRetrieval(planner_output: dict, max_results: int = 1):
-    temporal_filters = planner_output["temporal_filters"]
+async def PaperRetrieval(planner_output: dict, max_results: int = 1, start_year: int = None, user_categories: list = None):
+    temporal_filters = [start_year] if start_year is not None else planner_output["temporal_filters"]
     study_type_filters = planner_output["study_type_filters"]
     search_queries = planner_output["search_queries"]
     keywords = planner_output["keywords"]
-    categories = planner_output["categories"]
+    categories = user_categories if user_categories else planner_output["categories"]
 
     study_type_filters = list(set([s.lower() for s in study_type_filters]))
     keywords = list(set([k.lower() for k in keywords]))
     categories = list(set([c.lower() for c in categories]))
-    keywords_embeddings = embedding_model.embed_documents(keywords)
-    study_type_embeddings = embedding_model.embed_documents(study_type_filters)
+    
+    keywords_instructions = [f"task: retrieval_query | text: {k}" for k in keywords]
+    embedding_model = get_embedding_model()
+    keywords_embeddings = await embedding_model.aembed_documents(keywords_instructions)
+    
+    study_type_instructions = [f"task: retrieval_query | text: {s}" for s in study_type_filters]
+    study_type_embeddings = await embedding_model.aembed_documents(study_type_instructions)
 
-    papers = retrieve_papers(search_queries, max_results)
+    papers = await retrieve_papers(search_queries, max_results)
     unique_papers = {p["entry_id"]: p for p in papers}
     papers = list(unique_papers.values())
-    print(len(papers))
+    print(f"Total unique papers retrieved: {len(papers)}")
     
-    filtered_papers = applying_filters(papers, temporal_filters, categories, study_type_embeddings, keywords_embeddings)
-    scores = [p["score"] for p in filtered_papers]
-    cutoff = np.percentile(scores, 20)
-    filtered_papers = [p for p in filtered_papers if p["score"] >= cutoff]
+    filtered_papers = await applying_filters(papers, temporal_filters, categories, study_type_embeddings, keywords_embeddings)
+    
+    if filtered_papers:
+        scores = [p["score"] for p in filtered_papers]
+        cutoff = np.percentile(scores, 20)
+        filtered_papers = [p for p in filtered_papers if p["score"] >= cutoff]
+    
     filtered_papers = sorted(filtered_papers, key=lambda x: x["score"], reverse=True)
 
-    print(len(filtered_papers))
-    DownloadPapers(filtered_papers)
+    # Hard cap to the user-requested max_results
+    filtered_papers = filtered_papers[:max_results]
+    print(f"Papers after filtering & capping to {max_results}: {len(filtered_papers)}")
+    
+    await DownloadPapers(filtered_papers)
+    
+    # Remove papers that failed to download
+    filtered_papers = [p for p in filtered_papers if not p.get("download_failed", False)]
+    print(f"Papers with successful downloads: {len(filtered_papers)}")
+    
     return filtered_papers
 
 def sanitize_filename(title):
     title = re.sub(r'[\\/*?:"<>|]', "_", title)
-    return title
+    # Truncate to prevent OS filename length errors (max 255 bytes on most filesystems)
+    if len(title) > 200:
+        title = title[:200]
+    return title.strip()
 
-def DownloadPapers(filtered_papers: list):
-    for paper in filtered_papers:
-        try:
-            filename = sanitize_filename(paper["title"])
-            if not filename.lower().endswith(".pdf"):
-                filename += ".pdf"
-            filepath = os.path.join(DOWNLOAD_PATH, filename)
-            paper["downloaded_path"] = filepath
-            if os.path.exists(filepath):
-                print(f"{paper['title']} Already Downloaded")
-                continue
-            response = requests.get(paper["pdf_url"], timeout=30)
-            if response.status_code == 200:
+async def DownloadPapers(filtered_papers: list):
+    """Download all PDFs concurrently using aiohttp."""
+    async with aiohttp.ClientSession() as session:
+        tasks = [_download_one(session, paper) for paper in filtered_papers]
+        await asyncio.gather(*tasks)
+
+async def _download_one(session: aiohttp.ClientSession, paper: dict):
+    """Download a single PDF asynchronously. Marks paper with download_failed=True on error."""
+    check_cancel()
+    try:
+        filename = sanitize_filename(paper["title"])
+        if not filename.lower().endswith(".pdf"):
+            filename += ".pdf"
+        filepath = os.path.join(DOWNLOAD_PATH, filename)
+        paper["downloaded_path"] = filepath
+        if os.path.exists(filepath):
+            print(f"{paper['title']} Already Downloaded")
+            return
+        async with session.get(paper["pdf_url"], timeout=aiohttp.ClientTimeout(total=60)) as resp:
+            if resp.status == 200:
+                content = await resp.read()
                 with open(filepath, "wb") as f:
-                    f.write(response.content)
+                    f.write(content)
                 print(f"Downloaded: {filename}")
             else:
-                print(f"Failed to download {paper['title']}, status code: {response.status_code}")
-        except Exception as e:
-            print(f"Error downloading {paper['title']}: {e}")
+                print(f"Failed to download {paper['title']}, status code: {resp.status}")
+                paper["download_failed"] = True
+    except Exception as e:
+        print(f"Error downloading {paper['title']}: {e}")
+        paper["download_failed"] = True

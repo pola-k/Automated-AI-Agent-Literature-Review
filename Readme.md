@@ -49,6 +49,7 @@ The pipeline helps researchers quickly gather, filter, and organize scientific l
 
 ## 🛠️ Tech Stack  
 - **Python 3.10+**  
+- [Streamlit](https://streamlit.io/)
 - [LangChain](https://www.langchain.com/)  
 - [arxiv](https://pypi.org/project/arxiv/)  
 - [GROBID](https://github.com/kermitt2/grobid)  
@@ -69,6 +70,7 @@ AI-Agent-LitReview/
 │── Synthesizer.py          # Synthesizer agent: final draft generation
 │── DB_UTILS.py             # SQLite helper functions
 │── InitialiseDB.py         # Create Database Tables
+│── app.py                  # Streamlit Web UI (Main Entry Point)
 │── llm.py                  # LLM wrapper (Gemini)
 │── Downloads/              # Downloaded Research Papers PDFs
 │── Draft.md                # Example generated draft
@@ -108,8 +110,8 @@ Create a `.env` file:
 ```ini
 DOWNLOAD_PATH=./Downloads
 DB_PATH=./summaries.db
-GOOGLE_API-KEY=your_api_key_here
 ```
+> **🔒 Security Note:** You do not need to hardcode your Gemini API key in the environment file. The application features a secure **Bring Your Own Key (BYOK)** modal that prompts for your API key dynamically at runtime, ensuring zero-persistence credentials.
 
 ### 5. Initialize SQLite database
 
@@ -121,11 +123,18 @@ python InitialiseDB.py
 
 ## 📖 Usage
 
-### Run the full pipeline:
-
+### 1. Run GROBID
+The pipeline relies on GROBID to parse scientific PDFs. You must have a GROBID server running locally on port `8070`. The easiest way is via Docker:
 ```bash
-python main.py
+docker run -t --rm -p 8070:8070 lfoppiano/grobid:0.8.0
 ```
+
+### 2. Start the Web UI
+Launch the interactive Streamlit dashboard:
+```bash
+streamlit run app.py
+```
+> **⏱️ Note:** The pipeline performs deep, fully autonomous analysis. A complete end-to-end run takes **10–15 minutes**. Just enter your topic, provide your key, and let it work!
 
 ### Convert Markdown to PDF
 
@@ -145,11 +154,13 @@ pandoc Draft.md -o Draft.pdf
 
 ## ✅ Features
 
-✔️ Automated retrieval of papers from arXiv
-✔️ Structured summarization with references preserved
-✔️ Research question–paper linking with evidence
-✔️ Literature survey generation (paragraphs + table)
-✔️ Full draft research paper in Markdown/PDF
+✔️ **Interactive Web UI** built with Streamlit featuring a secure Bring Your Own Key (BYOK) modal.
+✔️ **High-concurrency asyncio architecture** for robust, deadlock-free pipeline execution.
+✔️ **Automated retrieval** of papers from arXiv based on dynamically generated research questions.
+✔️ **Structured summarization** with references preserved using GROBID.
+✔️ **Research question–paper linking** with extracted evidence.
+✔️ **Literature survey generation** (paragraphs + table).
+✔️ **Full draft research paper synthesis** exported in Markdown/PDF.
 
 ---
 

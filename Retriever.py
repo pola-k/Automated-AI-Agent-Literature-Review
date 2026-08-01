@@ -25,7 +25,6 @@ def _sync_retrieve_papers(arxiv_queries: list[str], max_results: int = 1):
     results = []
 
     for query in arxiv_queries:
-        check_cancel()
         search = arxiv.Search(
             query=query,
             max_results=max_results,
@@ -33,7 +32,6 @@ def _sync_retrieve_papers(arxiv_queries: list[str], max_results: int = 1):
         )
 
         for result in client.results(search):
-            check_cancel()
             results.append({
                 "title": result.title,
                 "authors": [a.name for a in result.authors],

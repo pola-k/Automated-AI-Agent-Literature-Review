@@ -1,8 +1,12 @@
 import streamlit as st
 import os
 import time
+import asyncio
 import dotenv
+import nest_asyncio
 from datetime import datetime
+
+nest_asyncio.apply()
 from Planner import Planning
 from Retriever import PaperRetrieval
 from Summarizer import SummarizePapers
@@ -11,7 +15,7 @@ from Synthesizer import GenerateLiteratureReview
 from DB_UTILS import createDatabase
 
 # Toggle this to False to run the actual 30-min AI pipeline
-MOCK_MODE = True
+MOCK_MODE = False
 
 # ── Environment & DB Setup ───────────────────────────────────────────────────
 dotenv.load_dotenv()
@@ -336,16 +340,18 @@ def main():
     else:
         st.markdown("---")
         
-        # Header with Cancel Button
-        head_col1, head_col2 = st.columns([5, 1])
-        with head_col1:
-            st.markdown(f"### 🔬 Reviewing: *{st.session_state.research_topic}*")
-            
+        # Header with Cancel Button (only if pipeline is running)
         if "literature_review" not in st.session_state:
+            head_col1, head_col2 = st.columns([5, 1])
+            with head_col1:
+                st.markdown(f"### 🔬 Reviewing: *{st.session_state.research_topic}*")
             with head_col2:
                 if st.button("✖ Cancel", use_container_width=True):
                     st.session_state.show_cancel_modal = True
                     st.rerun()
+        else:
+            # Full width title when complete
+            st.markdown(f"### 🔬 Reviewing: *{st.session_state.research_topic}*")
 
         modal_placeholder = st.empty()
         
@@ -409,7 +415,15 @@ def main():
                             time.sleep(1.5)
                             st.session_state.artifacts['research_questions'] = [
                                 "What are the latest architectures for nucleus segmentation?",
-                                "How do these models handle overlapping domains?"
+                                "How do these models handle overlapping domains?",
+                                "What is the impact of semi-supervised learning on annotation costs?",
+                                "How do vision transformers compare to traditional CNNs in this space?",
+                                "What are the most common loss functions used for multi-class segmentation?",
+                                "How do researchers tackle extreme class imbalance in histology datasets?",
+                                "What role does data augmentation play in preventing overfitting?",
+                                "Can contrastive learning improve feature extraction for rare cell types?",
+                                "How do deployment constraints affect the choice of segmentation architecture?",
+                                "What are the ethical implications of automated diagnostic systems?"
                             ]
                         else:
                             st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
@@ -418,8 +432,13 @@ def main():
                             st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
                             time.sleep(2.0)
                             st.session_state.artifacts['retrieved_papers'] = [
-                                {"title": "Deep Learning in Histopathology", "authors": ["Smith et al."], "pdf_url": "#"},
-                                {"title": "Zero-shot Nucleus Segmentation", "authors": ["Doe et al."], "pdf_url": "#"}
+                                {"title": "Deep Learning in Histopathology", "authors": ["Smith et al.", "Jones A.", "Lee K."], "pdf_url": "#"},
+                                {"title": "Zero-shot Nucleus Segmentation", "authors": ["Doe et al.", "Wang Y."], "pdf_url": "#"},
+                                {"title": "Transformer-based Instance Segmentation", "authors": ["Chen H.", "Liu Z."], "pdf_url": "#"},
+                                {"title": "Semi-supervised Cell Tracking", "authors": ["Martinez J.", "Garcia R."], "pdf_url": "#"},
+                                {"title": "Robust Loss Functions for Medical Imaging", "authors": ["Kumar P.", "Singh S."], "pdf_url": "#"},
+                                {"title": "Contrastive Learning in Digital Pathology", "authors": ["Anderson V.", "Wilson T."], "pdf_url": "#"},
+                                {"title": "Efficient ViTs for Mobile Deployment", "authors": ["Taylor M.", "Brown D."], "pdf_url": "#"}
                             ]
                         else:
                             st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
@@ -428,8 +447,11 @@ def main():
                             st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
                             time.sleep(2.5)
                             st.session_state.artifacts['summaries'] = {
-                                "Deep Learning in Histopathology": {"full_summary": "This paper proposes a novel attention mechanism that improves nucleus segmentation by 15% on standard datasets."},
-                                "Zero-shot Nucleus Segmentation": {"full_summary": "Zero-shot capabilities are explored using Vision Transformers, offering highly robust domain generalization."}
+                                "Deep Learning in Histopathology": {"full_summary": "This paper proposes a novel attention mechanism that improves nucleus segmentation by 15% on standard datasets. It extensively tests on overlapping and noisy cells, demonstrating a significant reduction in false positives compared to baseline Unet architectures. The authors also release a new annotated dataset for benchmarking."},
+                                "Zero-shot Nucleus Segmentation": {"full_summary": "Zero-shot capabilities are explored using Vision Transformers, offering highly robust domain generalization. The study emphasizes the ability of ViTs to adapt to unseen tissue types without requiring fine-tuning, which dramatically lowers deployment friction in clinical settings."},
+                                "Transformer-based Instance Segmentation": {"full_summary": "Focuses on separating tightly clustered cells using a bespoke Swin Transformer. The methodology relies on a dual-branch output predicting both semantic classes and instance boundaries, achieving SOTA on the PanNuke dataset."},
+                                "Semi-supervised Cell Tracking": {"full_summary": "Leverages unlabelled temporal sequences to train a spatio-temporal graph convolutional network. By using pseudo-labels generated from optical flow, the authors reduce the need for manual cell tracking annotations by over 80% while maintaining comparable accuracy."},
+                                "Robust Loss Functions for Medical Imaging": {"full_summary": "Analyzes the failure modes of standard Cross-Entropy and Dice loss when faced with extreme class imbalance. Proposes a dynamically weighted Focal-Tversky loss that adapts based on batch-level class distribution."}
                             }
                         else:
                             st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
@@ -440,7 +462,23 @@ def main():
                             st.session_state.artifacts['linked_evidence'] = {
                                 "Deep Learning in Histopathology": {
                                     "linked_questions": [
-                                        {"question": "What are the latest architectures for nucleus segmentation?", "relevance": "high", "evidence": "Attention mechanisms (Smith et al.)"}
+                                        {"question": "What are the latest architectures for nucleus segmentation?", "relevance": "high", "evidence": "Attention mechanisms improve segmentation by 15% (Smith et al.)"},
+                                        {"question": "How do these models handle overlapping domains?", "relevance": "medium", "evidence": "Reduces false positives in overlapping cells"}
+                                    ]
+                                },
+                                "Zero-shot Nucleus Segmentation": {
+                                    "linked_questions": [
+                                        {"question": "How do vision transformers compare to traditional CNNs in this space?", "relevance": "high", "evidence": "ViTs offer highly robust domain generalization without fine-tuning."}
+                                    ]
+                                },
+                                "Transformer-based Instance Segmentation": {
+                                    "linked_questions": [
+                                        {"question": "What are the latest architectures for nucleus segmentation?", "relevance": "high", "evidence": "Bespoke Swin Transformer with dual-branch output."}
+                                    ]
+                                },
+                                "Robust Loss Functions for Medical Imaging": {
+                                    "linked_questions": [
+                                        {"question": "What are the most common loss functions used for multi-class segmentation?", "relevance": "high", "evidence": "Proposes a dynamically weighted Focal-Tversky loss to replace standard Cross-Entropy."}
                                     ]
                                 }
                             }
@@ -476,7 +514,7 @@ The field is moving towards more generalized models that can handle diverse data
                         # 1. Planning
                         if 'research_questions' not in st.session_state.artifacts:
                             st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
-                            planning_output = Planning(st.session_state.research_topic)
+                            planning_output = asyncio.run(Planning(st.session_state.research_topic))
                             st.session_state.artifacts['research_questions'] = planning_output["research_questions"]
                             st.session_state.planning_output = planning_output # Cache full output
                         else:
@@ -485,12 +523,12 @@ The field is moving towards more generalized models that can handle diverse data
                         # 2. Retrieval
                         if 'retrieved_papers' not in st.session_state.artifacts:
                             st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
-                            paper_retrieved = PaperRetrieval(
+                            paper_retrieved = asyncio.run(PaperRetrieval(
                                 st.session_state.planning_output,
                                 max_results=st.session_state.rs_max_papers,
                                 start_year=st.session_state.rs_start_year,
                                 user_categories=st.session_state.rs_categories
-                            )
+                            ))
                             st.session_state.artifacts['retrieved_papers'] = paper_retrieved
                         else:
                             st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
@@ -498,7 +536,7 @@ The field is moving towards more generalized models that can handle diverse data
                         # 3. Summarization
                         if 'summaries' not in st.session_state.artifacts:
                             st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
-                            summarizer_results = SummarizePapers(st.session_state.artifacts['retrieved_papers'])
+                            summarizer_results = asyncio.run(SummarizePapers(st.session_state.artifacts['retrieved_papers']))
                             st.session_state.artifacts['summaries'] = summarizer_results
                         else:
                             st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
@@ -506,18 +544,28 @@ The field is moving towards more generalized models that can handle diverse data
                         # 4. Linking
                         if 'linked_evidence' not in st.session_state.artifacts:
                             st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
-                            linker_results = LinkQuestions(st.session_state.artifacts['summaries'], st.session_state.artifacts['research_questions'])
+                            linker_results = asyncio.run(LinkQuestions(st.session_state.artifacts['summaries'], st.session_state.artifacts['research_questions']))
                             st.session_state.artifacts['linked_evidence'] = linker_results
                         else:
                             st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
                         
                         # 5. Synthesizing
                         st.write("✍️ **Agent 5:** Synthesizing final markdown literature review...")
-                        literature_review = GenerateLiteratureReview(st.session_state.artifacts['linked_evidence'], st.session_state.artifacts['research_questions'], st.session_state.artifacts['summaries'])
+                        literature_review = asyncio.run(GenerateLiteratureReview(st.session_state.artifacts['linked_evidence'], st.session_state.artifacts['research_questions'], st.session_state.artifacts['summaries']))
                     
                     # Save to state
                     st.session_state.literature_review = literature_review
                     
+                    # Cleanup: Delete downloaded PDFs
+                    st.write("🧹 **Cleanup:** Removing downloaded PDFs from server...")
+                    for paper in st.session_state.artifacts.get('retrieved_papers', []):
+                        pdf_path = paper.get('downloaded_path')
+                        if pdf_path and os.path.exists(pdf_path):
+                            try:
+                                os.remove(pdf_path)
+                            except Exception as e:
+                                print(f"⚠ Failed to delete {pdf_path}: {e}")
+                                
                     status.update(label="Literature Review Complete!", state="complete", expanded=False)
                     st.rerun()
                     
@@ -527,45 +575,10 @@ The field is moving towards more generalized models that can handle diverse data
         
         # Render Final Markdown if available
         if "literature_review" in st.session_state:
-            # Render Side-by-Side Artifacts and Review (Phase 3)
-            col_artifacts, col_review = st.columns([1, 2.8], gap="large")
+            # Row 1: Actions (aligned to the left below Reviewing title)
+            col_actions_left, _ = st.columns([2, 3])
             
-            with col_artifacts:
-                st.markdown("### 🗂️ Research Artifacts")
-                st.markdown("Inspect the intermediate data generated by the agents during the pipeline.")
-                
-                if "research_questions" in st.session_state.artifacts:
-                    with st.expander("🕵️‍♂️ Research Questions"):
-                        for i, q in enumerate(st.session_state.artifacts['research_questions']):
-                            st.write(f"**{i+1}.** {q}")
-                
-                if "retrieved_papers" in st.session_state.artifacts:
-                    with st.expander("🔍 Retrieved Papers"):
-                        for p in st.session_state.artifacts['retrieved_papers']:
-                            st.markdown(f"**{p['title']}**")
-                            st.caption(f"Authors: {', '.join(p['authors'][:3])}{'...' if len(p['authors']) > 3 else ''}")
-                            if p.get('pdf_url'):
-                                st.markdown(f"[View PDF]({p['pdf_url']})")
-                            st.divider()
-                            
-                if "summaries" in st.session_state.artifacts:
-                    with st.expander("🧠 Extracted Summaries"):
-                        for title, data in st.session_state.artifacts['summaries'].items():
-                            st.markdown(f"**{title}**")
-                            st.info(data['full_summary'][:300] + "..." if len(data['full_summary']) > 300 else data['full_summary'])
-                            
-                if "linked_evidence" in st.session_state.artifacts:
-                    with st.expander("🔗 Linked Evidence"):
-                        for title, data in st.session_state.artifacts['linked_evidence'].items():
-                            if data.get("linked_questions"):
-                                st.markdown(f"**{title}**")
-                                for lq in data["linked_questions"]:
-                                    st.markdown(f"- *Q: {lq['question']}* ({lq['relevance']})")
-                                    st.caption(f"Evidence: {lq['evidence']}")
-
-            with col_review:
-                st.success("Review generated successfully!")
-                
+            with col_actions_left:
                 # Action buttons
                 col_d1, col_d2 = st.columns([1, 1])
                 with col_d1:
@@ -582,8 +595,51 @@ The field is moving towards more generalized models that can handle diverse data
                         st.session_state.artifacts = {}
                         del st.session_state.literature_review
                         st.rerun()
+            
+            # Full width divider below the action buttons
+            st.markdown("---")
+
+            # Row 2: Side-by-Side Artifacts and Review (Phase 3)
+            col_artifacts, col_review = st.columns([1, 2.8], gap="large")
+            
+            with col_artifacts:
+                st.markdown("### 🗂️ Research Artifacts")
+                st.markdown("Inspect the intermediate data generated by the agents during the pipeline.")
                 
-                st.markdown("---")
+                if "research_questions" in st.session_state.artifacts:
+                    with st.expander("🕵️‍♂️ Research Questions"):
+                        with st.container(height=400, border=False):
+                            for i, q in enumerate(st.session_state.artifacts['research_questions']):
+                                st.write(f"**{i+1}.** {q}")
+                
+                if "retrieved_papers" in st.session_state.artifacts:
+                    with st.expander("🔍 Retrieved Papers"):
+                        with st.container(height=400, border=False):
+                            for p in st.session_state.artifacts['retrieved_papers']:
+                                st.markdown(f"**{p['title']}**")
+                                st.caption(f"Authors: {', '.join(p['authors'][:3])}{'...' if len(p['authors']) > 3 else ''}")
+                                if p.get('pdf_url'):
+                                    st.markdown(f"[View PDF]({p['pdf_url']})")
+                                st.divider()
+                            
+                if "summaries" in st.session_state.artifacts:
+                    with st.expander("🧠 Extracted Summaries"):
+                        with st.container(height=400, border=False):
+                            for title, data in st.session_state.artifacts['summaries'].items():
+                                st.markdown(f"**{title}**")
+                                st.info(data['full_summary'][:300] + "..." if len(data['full_summary']) > 300 else data['full_summary'])
+                            
+                if "linked_evidence" in st.session_state.artifacts:
+                    with st.expander("🔗 Linked Evidence"):
+                        with st.container(height=400, border=False):
+                            for title, data in st.session_state.artifacts['linked_evidence'].items():
+                                if data.get("linked_questions"):
+                                    st.markdown(f"**{title}**")
+                                    for lq in data["linked_questions"]:
+                                        st.markdown(f"- *Q: {lq['question']}* ({lq['relevance']})")
+                                        st.caption(f"Evidence: {lq['evidence']}")
+
+            with col_review:
                 with st.container(height=800, border=False):
                     st.markdown(st.session_state.literature_review)
                 st.markdown("---")

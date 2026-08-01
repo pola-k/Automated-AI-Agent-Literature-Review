@@ -4,6 +4,11 @@ from langchain_community.document_loaders.parsers import GrobidParser
 from langchain_core.document_loaders import Blob
 from langchain_core.prompts import PromptTemplate
 from llm import llm
+import streamlit as st
+
+def check_cancel():
+    if not st.session_state.get("pipeline_running", True):
+        raise InterruptedError("Pipeline was cancelled by the user.")
 import time
 from DB_UTILS import RetrievePaperSummary, AddPaperSummary
 
@@ -50,6 +55,7 @@ def SummarizePapers(retrieved_papers: list):
     final_summaries = {}
 
     for paper in retrieved_papers:
+        check_cancel()
         entry_id = paper["entry_id"]
         paper_title = paper["title"]
 
@@ -75,6 +81,7 @@ def SummarizePapers(retrieved_papers: list):
         section_summaries = {}
 
         for section_title, section_text in structured_pdf[paper_title].items():
+            check_cancel()
             prompt = section_prompt_template.format(paper_title=paper_title, section_title=section_title, section_text=section_text)
             response = llm.invoke(prompt)
             response_text = response.content if hasattr(response, "content") else response

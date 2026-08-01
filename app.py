@@ -10,7 +10,7 @@ from Synthesizer import GenerateLiteratureReview
 from DB_UTILS import createDatabase
 
 # Toggle this to False to run the actual 30-min AI pipeline
-MOCK_MODE = False
+MOCK_MODE = True
 
 # ── Environment & DB Setup ───────────────────────────────────────────────────
 dotenv.load_dotenv()
@@ -25,7 +25,7 @@ if not os.path.exists(DB_PATH):
 st.set_page_config(
     page_title="LitAgent — Automated Literature Review",
     page_icon="🔬",
-    layout="centered",
+    layout="wide",
     initial_sidebar_state="collapsed"
 )
 
@@ -38,7 +38,7 @@ def inject_custom_css():
         .block-container {
             padding-top: 0 !important;
             padding-bottom: 0 !important;
-            max-width: 880px !important;
+            max-width: 1440px !important;
         }
 
         /* Typography */
@@ -178,6 +178,8 @@ def main():
     # State
     if "pipeline_running" not in st.session_state:
         st.session_state.pipeline_running = False
+    if "artifacts" not in st.session_state:
+        st.session_state.artifacts = {}
 
     # Pill Navbar (floating centered capsule)
     st.markdown("""
@@ -292,6 +294,7 @@ def main():
             with head_col2:
                 if st.button("✖ Cancel", use_container_width=True):
                     st.session_state.pipeline_running = False
+                    st.session_state.artifacts = {}
                     st.rerun()
         
         # State to store final result
@@ -303,12 +306,35 @@ def main():
                         # --- MOCK PIPELINE ---
                         st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
                         time.sleep(1.5)
+                        st.session_state.artifacts['research_questions'] = [
+                            "What are the latest architectures for nucleus segmentation?",
+                            "How do these models handle overlapping domains?"
+                        ]
+                        
                         st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
                         time.sleep(2.0)
+                        st.session_state.artifacts['retrieved_papers'] = [
+                            {"title": "Deep Learning in Histopathology", "authors": ["Smith et al."], "pdf_url": "#"},
+                            {"title": "Zero-shot Nucleus Segmentation", "authors": ["Doe et al."], "pdf_url": "#"}
+                        ]
+                        
                         st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
                         time.sleep(2.5)
+                        st.session_state.artifacts['summaries'] = {
+                            "Deep Learning in Histopathology": {"full_summary": "This paper proposes a novel attention mechanism that improves nucleus segmentation by 15% on standard datasets."},
+                            "Zero-shot Nucleus Segmentation": {"full_summary": "Zero-shot capabilities are explored using Vision Transformers, offering highly robust domain generalization."}
+                        }
+                        
                         st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
                         time.sleep(1.5)
+                        st.session_state.artifacts['linked_evidence'] = {
+                            "Deep Learning in Histopathology": {
+                                "linked_questions": [
+                                    {"question": "What are the latest architectures for nucleus segmentation?", "relevance": "high", "evidence": "Attention mechanisms (Smith et al.)"}
+                                ]
+                            }
+                        }
+                        
                         st.write("✍️ **Agent 5:** Synthesizing final markdown literature review...")
                         time.sleep(2.0)
                         
@@ -339,18 +365,22 @@ The field is moving towards more generalized models that can handle diverse data
                         st.write("🕵️‍♂️ **Agent 1:** Planning research strategy and formulating questions...")
                         planning_output = Planning(st.session_state.research_topic)
                         research_questions = planning_output["research_questions"]
+                        st.session_state.artifacts['research_questions'] = research_questions
                         
                         # 2. Retrieval
                         st.write("🔍 **Agent 2:** Querying arXiv and retrieving top papers...")
                         paper_retrieved = PaperRetrieval(planning_output, 5)
+                        st.session_state.artifacts['retrieved_papers'] = paper_retrieved
                         
                         # 3. Summarization
                         st.write("🧠 **Agent 3:** Parsing PDFs with GROBID and extracting insights...")
                         summarizer_results = SummarizePapers(paper_retrieved)
+                        st.session_state.artifacts['summaries'] = summarizer_results
                         
                         # 4. Linking
                         st.write("🔗 **Agent 4:** Linking extracted evidence to research questions...")
                         linker_results = LinkQuestions(summarizer_results, research_questions)
+                        st.session_state.artifacts['linked_evidence'] = linker_results
                         
                         # 5. Synthesizing
                         st.write("✍️ **Agent 5:** Synthesizing final markdown literature review...")
@@ -368,28 +398,66 @@ The field is moving towards more generalized models that can handle diverse data
         
         # Render Final Markdown if available
         if "literature_review" in st.session_state:
-            st.success("Review generated successfully!")
+            # Render Side-by-Side Artifacts and Review (Phase 3)
+            col_artifacts, col_review = st.columns([1, 2.8], gap="large")
             
-            # Action buttons
-            col_d1, col_d2 = st.columns([1, 1])
-            with col_d1:
-                st.download_button(
-                    label="📥 Download as Markdown",
-                    data=st.session_state.literature_review,
-                    file_name="literature_review.md",
-                    mime="text/markdown",
-                    use_container_width=True
-                )
-            with col_d2:
-                if st.button("← Start New Review", use_container_width=True, type="primary"):
-                    st.session_state.pipeline_running = False
-                    del st.session_state.literature_review
-                    st.rerun()
-            
-            st.markdown("---")
-            with st.container(height=800, border=False):
-                st.markdown(st.session_state.literature_review)
-            st.markdown("---")
+            with col_artifacts:
+                st.markdown("### 🗂️ Research Artifacts")
+                st.markdown("Inspect the intermediate data generated by the agents during the pipeline.")
+                
+                if "research_questions" in st.session_state.artifacts:
+                    with st.expander("🕵️‍♂️ Research Questions"):
+                        for i, q in enumerate(st.session_state.artifacts['research_questions']):
+                            st.write(f"**{i+1}.** {q}")
+                
+                if "retrieved_papers" in st.session_state.artifacts:
+                    with st.expander("🔍 Retrieved Papers"):
+                        for p in st.session_state.artifacts['retrieved_papers']:
+                            st.markdown(f"**{p['title']}**")
+                            st.caption(f"Authors: {', '.join(p['authors'][:3])}{'...' if len(p['authors']) > 3 else ''}")
+                            if p.get('pdf_url'):
+                                st.markdown(f"[View PDF]({p['pdf_url']})")
+                            st.divider()
+                            
+                if "summaries" in st.session_state.artifacts:
+                    with st.expander("🧠 Extracted Summaries"):
+                        for title, data in st.session_state.artifacts['summaries'].items():
+                            st.markdown(f"**{title}**")
+                            st.info(data['full_summary'][:300] + "..." if len(data['full_summary']) > 300 else data['full_summary'])
+                            
+                if "linked_evidence" in st.session_state.artifacts:
+                    with st.expander("🔗 Linked Evidence"):
+                        for title, data in st.session_state.artifacts['linked_evidence'].items():
+                            if data.get("linked_questions"):
+                                st.markdown(f"**{title}**")
+                                for lq in data["linked_questions"]:
+                                    st.markdown(f"- *Q: {lq['question']}* ({lq['relevance']})")
+                                    st.caption(f"Evidence: {lq['evidence']}")
+
+            with col_review:
+                st.success("Review generated successfully!")
+                
+                # Action buttons
+                col_d1, col_d2 = st.columns([1, 1])
+                with col_d1:
+                    st.download_button(
+                        label="📥 Download as Markdown",
+                        data=st.session_state.literature_review,
+                        file_name="literature_review.md",
+                        mime="text/markdown",
+                        use_container_width=True
+                    )
+                with col_d2:
+                    if st.button("← Start New Review", use_container_width=True, type="primary"):
+                        st.session_state.pipeline_running = False
+                        st.session_state.artifacts = {}
+                        del st.session_state.literature_review
+                        st.rerun()
+                
+                st.markdown("---")
+                with st.container(height=800, border=False):
+                    st.markdown(st.session_state.literature_review)
+                st.markdown("---")
 
     # ── Always Visible Footer ──
     # Tech Stack Bar

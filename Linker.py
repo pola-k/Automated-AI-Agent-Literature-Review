@@ -3,6 +3,11 @@ from langchain_core.output_parsers import JsonOutputParser
 from llm import llm
 import json
 from pydantic import BaseModel, Field
+import streamlit as st
+
+def check_cancel():
+    if not st.session_state.get("pipeline_running", True):
+        raise InterruptedError("Pipeline was cancelled by the user.")
 
 class LinkedQuestion(BaseModel):
     question: str = Field(..., description="The research question being linked")
@@ -36,6 +41,7 @@ linking_prompt_template = PromptTemplate(input_variables=["research_questions", 
 def LinkQuestions(final_summaries: dict, research_questions: list[str]):
     linked_results = {}
     for paper_title, summary_data in final_summaries.items():
+        check_cancel()
         summary = summary_data["full_summary"]
         linking_prompt = linking_prompt_template.format(research_questions="\n".join(research_questions), paper_title=paper_title, paper_summary=summary)
         response = llm.invoke(linking_prompt)

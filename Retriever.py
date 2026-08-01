@@ -8,6 +8,11 @@ import requests
 import re
 import time
 from DB_UTILS import checkPaperExists, AddPaper, GetPaperScore
+import streamlit as st
+
+def check_cancel():
+    if not st.session_state.get("pipeline_running", True):
+        raise InterruptedError("Pipeline was cancelled by the user.")
 
 dotenv.load_dotenv()
 DOWNLOAD_PATH = os.getenv("DOWNLOAD_PATH")
@@ -19,6 +24,7 @@ def retrieve_papers(arxiv_queries: list[str], max_results: int = 1):
     results = []
 
     for query in arxiv_queries:
+        check_cancel()
         search = arxiv.Search(
             query=query,
             max_results=max_results,
@@ -26,6 +32,7 @@ def retrieve_papers(arxiv_queries: list[str], max_results: int = 1):
         )
 
         for result in client.results(search):
+            check_cancel()
             results.append({
                 "title": result.title,
                 "authors": [a.name for a in result.authors],
@@ -139,6 +146,7 @@ def sanitize_filename(title):
 
 def DownloadPapers(filtered_papers: list):
     for paper in filtered_papers:
+        check_cancel()
         try:
             filename = sanitize_filename(paper["title"])
             if not filename.lower().endswith(".pdf"):

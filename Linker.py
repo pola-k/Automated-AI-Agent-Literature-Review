@@ -10,13 +10,13 @@ def check_cancel():
     if not st.session_state.get("pipeline_running", True):
         raise InterruptedError("Pipeline was cancelled by the user.")
 
-# Semaphore to cap concurrent Gemini API calls, lazy loaded
-_llm_semaphore = None
+# Semaphore to cap concurrent Gemini API calls, dynamically mapped to event loop
+_llm_semaphores = {}
 def _get_semaphore():
-    global _llm_semaphore
-    if _llm_semaphore is None:
-        _llm_semaphore = asyncio.Semaphore(5)
-    return _llm_semaphore
+    loop = asyncio.get_running_loop()
+    if loop not in _llm_semaphores:
+        _llm_semaphores[loop] = asyncio.Semaphore(5)
+    return _llm_semaphores[loop]
 
 class LinkedQuestion(BaseModel):
     question: str = Field(..., description="The research question being linked")

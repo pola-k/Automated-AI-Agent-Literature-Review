@@ -18,13 +18,13 @@ DOWNLOAD_PATH = os.getenv("DOWNLOAD_PATH")
 
 parser = GrobidParser(segment_sentences=False)
 
-# Semaphore to cap concurrent Gemini API calls, lazy loaded
-_llm_semaphore = None
+# Semaphore to cap concurrent Gemini API calls, dynamically mapped to event loop
+_llm_semaphores = {}
 def _get_semaphore():
-    global _llm_semaphore
-    if _llm_semaphore is None:
-        _llm_semaphore = asyncio.Semaphore(5)
-    return _llm_semaphore
+    loop = asyncio.get_running_loop()
+    if loop not in _llm_semaphores:
+        _llm_semaphores[loop] = asyncio.Semaphore(5)
+    return _llm_semaphores[loop]
 
 section_prompt_template = PromptTemplate(
     input_variables=["paper_title", "section_title", "section_text"],

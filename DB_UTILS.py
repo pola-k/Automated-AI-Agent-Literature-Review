@@ -8,13 +8,13 @@ dotenv.load_dotenv()
 DB_PATH = os.getenv("DB_PATH")
 
 # ── Lock Management ───────────────────────────────────────────────────────────
-_db_lock = None
+_db_locks = {}
 
 def _get_lock():
-    global _db_lock
-    if _db_lock is None:
-        _db_lock = asyncio.Lock()
-    return _db_lock
+    loop = asyncio.get_running_loop()
+    if loop not in _db_locks:
+        _db_locks[loop] = asyncio.Lock()
+    return _db_locks[loop]
 
 # ── Synchronous (used at startup only) ───────────────────────────────────────
 def createDatabase():
